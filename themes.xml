@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VYRA" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.VYRA.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#ECEFF3</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_vyra_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.VYRA</item>
+    </style>
+</resources>
