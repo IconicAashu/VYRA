@@ -1,102 +1,119 @@
-# VYRA
+<div align="center">
+  <img src="assets/branding/vyra_icon.png" alt="VYRA" width="96" />
 
-**VYRA** is an offline-first Android music player built with Kotlin, Jetpack Compose, Material 3, and Media3 (ExoPlayer). It focuses on clean typography, fluid navigation, local library management, and synchronized lyrics.
+  <h1>VYRA</h1>
 
----
+  <p>Offline-first, minimalist Android music player built with Flutter.</p>
 
-## Key Features
-
-- **Offline Local Music Library**: Scans device audio via MediaStore, organizes Songs, Albums, Artists, Folders, Favorites, Pinned tracks, Recently Played, Recently Added, and Smart Mixes.
-- **Media3 Playback & Background Service**: Gap-free local playback with `PlaybackService`, MediaSession integration, Android media notification & lock screen controls (Previous, Play/Pause, Next), 5-band Equalizer, Playback Speed, Crossfade, Sound Check, and Sleep Timer.
-- **Mini Player & Immersive Player**:
-  - Compact Mini Player with Previous, Play/Pause, and Next controls, progress bar, and spatial expand/collapse transition into the Immersive Player.
-  - Supports **Rounded Artwork** (`22dp` rounded corners) and **Immersive Artwork** (edge-to-edge full-bleed) styles.
-- **Smart Lyrics System**:
-  - Priority lookup: cached/imported lyrics → read-only embedded audio tags (ID3v2 `USLT`/`SYLT`, MP4 `©lyr`) → local `.lrc` / `.txt` sidecar files.
-  - Optional online search via LRCLIB (`https://lrclib.net`) with manual candidate review and local offline caching.
-  - Centered 3–4 word visual phrase grouping, smooth active-line highlight, auto-scroll centering, tap-to-seek, and manual scroll pause/resume (`Follow Lyrics`).
-- **Personalization & Themes**:
-  - `System Default`, `Light Mode`, and `Dark Mode`.
-  - 6 Accent Color presets (`Violet`, `Blue`, `Teal`, `Green`, `Orange`, `Rose`).
-  - Optional first-launch Welcome screen (`Show Welcome on Next Launch` toggle in Settings).
-- **GitHub Releases Update Checker**: Built-in `Check for Updates` engine (`GitHubUpdateManager`) with semantic version comparison, SHA-256 verification, and package/signing certificate validation once repository coordinates are configured in `VyraUpdateConfig`.
+  <p>
+    <a href="https://github.com/IconicAashu/VYRA/releases/tag/v5.0.0">
+      <img src="https://img.shields.io/badge/version-v5.0.0-111114?style=flat-square" alt="Version v5.0.0" />
+    </a>
+    <img src="https://img.shields.io/badge/platform-Android-111114?style=flat-square" alt="Platform Android" />
+    <img src="https://img.shields.io/badge/stack-Flutter%20%26%20Kotlin-111114?style=flat-square" alt="Stack Flutter and Kotlin" />
+    <a href="https://github.com/IconicAashu/VYRA/releases/latest">
+      <img src="https://img.shields.io/badge/release-latest-111114?style=flat-square" alt="Latest Release" />
+    </a>
+  </p>
+</div>
 
 ---
 
-## Tech Stack
+## Screenshots
 
-- **Language**: Kotlin
-- **UI**: Jetpack Compose + Material 3 + Navigation Compose
-- **Audio & Media**: AndroidX Media3 (`exoplayer`, `session`, `ui`, `common`)
-- **DI & Persistence**: Hilt, Room, DataStore Preferences
-- **Image Loading**: Coil Compose
-- **Build System**: Gradle Kotlin DSL (AGP, KSP)
-
----
-
-## Requirements
-
-- **Android Studio**: Ladybug (2024.2.1) or newer recommended
-- **JDK**: Java 17
-- **Android SDK**: `compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="Screenshot/home.jpg" alt="Home" width="210" /><br /><sub><b>Home</b></sub></td>
+      <td align="center"><img src="Screenshot/songs.jpg" alt="Songs" width="210" /><br /><sub><b>Songs</b></sub></td>
+      <td align="center"><img src="Screenshot/library.jpg" alt="Library" width="210" /><br /><sub><b>Library</b></sub></td>
+      <td align="center"><img src="Screenshot/player.jpg" alt="Classic Player" width="210" /><br /><sub><b>Player</b></sub></td>
+    </tr>
+  </table>
+</div>
 
 ---
 
-## Building the Project
+## Key Highlights
 
-### 1. Open in Android Studio
-1. Extract `VYRA-v1.0.0-Complete-Project.zip`.
-2. Open the extracted `VYRA-v1.0.0-Complete-Project` folder in Android Studio.
-3. Let Gradle sync (`local.properties` with your `sdk.dir` will be generated automatically by Android Studio).
+- **Playback & Players:** Dual `Classic` and `Immersive` player layouts, smooth sheet open/close handoff into the persistent floating mini-player (with swipe-down dismiss), plus a 9-band equalizer and audio effects.
+- **True Per-Song Artwork:** Direct embedded cover extraction (`APIC`, `covr`, `METADATA_BLOCK_PICTURE`) per audio file, aspect-ratio-safe `BoxFit.cover` cropping, and file-identity cache keys (`artwork_cache_v2`) so downloaded tracks in shared folders never borrow each other's covers.
+- **Synced Lyrics:** Live synchronized lyrics with romanization, translation, and an in-player lyrics search card.
+- **Listening Insights & Wrapped:** Local listening stats, streaks, hourly activity chart, listening history, and exportable Yearly Wrapped share cards (`VYRA by Aashu`).
+- **Clean Design:** Icon-only 4-tab floating glass dock (`Home`, `Songs`, `Library`, `Search`), monochrome Settings, full Light & Dark parity, edge-to-edge system bars, and zero ads.
+- **Local Backup & Updates:** Native Android Save-As / Open `v2` JSON backup (playlists, custom playlist covers, favorites, listening history, stats, EQ presets, and settings) with multi-key track re-matching after reinstall, plus in-app GitHub release update checks.
 
-### 2. Build a Debug APK
-From the project root:
+---
+
+## Download (v5.0.0)
+
+Get signed builds from the [v5.0.0 Release](https://github.com/IconicAashu/VYRA/releases/tag/v5.0.0):
+
+| File | Size | Target |
+| --- | --- | --- |
+| `VYRA-v5.0.0-arm64.apk` | `24.05 MB` | Recommended for most modern 64-bit Android phones (`arm64-v8a`) |
+| `VYRA-v5.0.0.apk` | `62.1 MB` | Universal (`arm64-v8a`, `armeabi-v7a`, `x86_64`) for older devices and emulators |
+
+> **Upgrade note:** Starting with v5.0.0, uninstalling clears all local app data completely (`allowBackup="false"`, cloud backup and device transfer disabled). Export a backup from **Settings → Backup and restore** before uninstalling.
+
+---
+
+## Tech Stack & Project Structure
+
+- **UI & State:** Flutter, Dart, Riverpod, SQLite (`sqflite`), `shared_preferences`
+- **Audio & Platform Bridge:** Kotlin native MethodChannel (`MediaMetadataRetriever`, scoped-storage pickers, audio focus & DSP), `just_audio`, `audio_service`, `audio_session`
+
+```text
+VYRA/
+├── lib/                 # Flutter UI, Riverpod state, backup service, players & lyrics
+├── android/             # Android Gradle config, manifest, Kotlin native bridge & resources
+├── assets/
+│   ├── branding/        # Repository hero icon (vyra_icon.png)
+│   └── images/          # In-app icons & splash logo
+├── Screenshot/          # App showcase screenshots & minimal white icon
+├── test/                # Unit and multi-viewport widget tests
+├── pubspec.yaml
+└── analysis_options.yaml
+```
+
+---
+
+## Build From Source
+
 ```bash
-./gradlew assembleDebug
+git clone https://github.com/IconicAashu/VYRA.git
+cd VYRA
+flutter pub get
+flutter test
+
+# Universal release APK
+flutter build apk --release
+
+# arm64-v8a only release APK
+flutter build apk --release --target-platform android-arm64
 ```
-On Windows:
-```powershell
-.\gradlew.bat assembleDebug
-```
-Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-### 3. Configure Release Signing & Build a Signed Release APK
-Never commit keystores or signing passwords to version control. Configure your own keystore using **either** `local.properties` or environment variables:
+### Release Signing
 
-- `VYRA_KEYSTORE_PATH`: Absolute path to your `.jks` or `.keystore` file
-- `VYRA_KEYSTORE_PASSWORD`: Keystore password
-- `VYRA_KEY_ALIAS`: Key alias
-- `VYRA_KEY_PASSWORD`: Key password
+For your own signed release builds, supply your keystore values via environment variables or `android/local.properties` (never commit keystores or credentials):
 
-Example (`local.properties`, which is gitignored):
 ```properties
-sdk.dir=C\:\\AndroidSdk
-VYRA_KEYSTORE_PATH=C\:\\path\\to\\your-release.jks
+VYRA_KEYSTORE_PATH=/path/to/your-release.jks
 VYRA_KEYSTORE_PASSWORD=your_store_password
-VYRA_KEY_ALIAS=your_alias
+VYRA_KEY_ALIAS=your_key_alias
 VYRA_KEY_PASSWORD=your_key_password
 ```
 
-Then build the signed release APK (with R8 minification and resource shrinking enabled):
-```bash
-./gradlew assembleRelease
-```
-Output: `app/build/outputs/apk/release/app-release.apk`
+Without those values, Gradle falls back to the debug signing config.
 
 ---
 
-## Installation
+## Legacy Native Code
 
-1. Transfer `app-release.apk` to an Android 8.0+ (API 26+) device.
-2. Open the APK file and allow installation from the source if prompted.
-3. Grant audio/media library permission on first launch to scan local music.
+The pre-v5 native Android codebase is archived on the `legacy-native` branch. The `main` branch hosts the Flutter/Dart v5.0.0 codebase.
 
 ---
 
-## Version Information
-
-- **App Name**: VYRA
-- **Package ID**: `com.vyra.music`
-- **Version Name**: `1.0.0`
-- **Version Code**: `1`
-- **Developer**: Aashu Kumar (`https://github.com/IconicAashu`)
+<div align="center">
+  <sub>Built by <a href="https://github.com/IconicAashu">Aashu Kumar (@IconicAashu)</a></sub>
+</div>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:shrinkMode="safe"
+    tools:keep="@drawable/ic_vyra_notif,@drawable/ic_vyra_*,@drawable/ic_splash_transparent,@drawable/launch_background_clean,@drawable/audio_service_*,@mipmap/ic_launcher*" />
