@@ -1,2 +1,2 @@
-android/** linguist-vendored
-*.kts linguist-vendored
+android/** linguist-detectable=false
+*.kts linguist-detectable=false
