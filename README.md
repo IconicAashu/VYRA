@@ -127,6 +127,7 @@ Get the latest official release from [GitHub Releases](https://github.com/Iconic
 | `VYRA-v5.1.0.apk` | `62.86 MB` (`65909908` bytes) | `03E680FCDF8E67C48A6401FCCEA40021896403C4596A00D54ACA89462D3679CA` |
 | `VYRA-v5.1.0-source.zip` | `5.44 MB` (`5705841` bytes) | `A58112557271E01A61BD8D1469B7E9C4011C24082D3D010C1587E323884CFFA2` |
 
+<<<<<<< HEAD
 ---
 
 ## What's New in `v5.1.0`
@@ -142,6 +143,11 @@ Get the latest official release from [GitHub Releases](https://github.com/Iconic
 - Upgraded Media Notification with current VYRA logo, embedded album art color blend, and 5-slot `Shuffle` / `Repeat` controls.
 - Three new Dynamic Artwork Glass home-screen widgets (`2×2`, `4×1`, `4×2`).
 - Hardened live GitHub update checker targeting `IconicAashu/VYRA`.
+=======
+```
+
+Without these values, Gradle falls back to the debug signing config.
+>>>>>>> 905bee00a4968e9996122f1729859749f91df84e
 
 ---
 
