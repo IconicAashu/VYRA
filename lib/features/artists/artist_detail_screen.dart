@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +16,9 @@ import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/components/vyra_song_row.dart';
 import '../../ui/components/vyra_stretchy_hero_scaffold.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../../widgets/vyra_ios_menu.dart';
+import '../media_photos/custom_photo_picker_sheet.dart';
+import '../media_photos/online_photo_search_service.dart';
 
 enum _ArtistTrackSort {
   fileName('FILE NAME'),
@@ -103,30 +105,19 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
   }
 
   Future<void> _handlePickArtistPicture(String? currentPicPath) async {
-    if (currentPicPath != null && currentPicPath.isNotEmpty) {
-      final choice = await _showReplaceOrResetDialog(
-        title: 'Artist picture',
-        resetLabel: 'Reset to default',
-      );
-      if (choice == 'reset') {
-        await ref
-            .read(artistCustomizationsProvider.notifier)
-            .setPicturePath(widget.artistName, null);
-        ref.read(vyraToastProvider.notifier).show('Artist picture reset');
-        return;
-      } else if (choice != 'pick') {
-        return;
-      }
-    }
-    final picked = await ref
-        .read(vyraPlatformBridgeProvider)
-        .pickImageFile(prefix: 'artist_pic');
-    if (picked != null && picked.isNotEmpty) {
-      await ref
+    final hasCustom = currentPicPath != null && currentPicPath.isNotEmpty;
+    await showVyraCustomPhotoSourceSheet(
+      context: context,
+      ref: ref,
+      kind: OnlinePhotoTargetKind.artist,
+      entityKey: LibraryAggregator.normalize(widget.artistName),
+      title: widget.artistName,
+      initialSearchQuery: widget.artistName,
+      hasCustomPhoto: hasCustom,
+      onPathSelected: (picked) => ref
           .read(artistCustomizationsProvider.notifier)
-          .setPicturePath(widget.artistName, picked);
-      ref.read(vyraToastProvider.notifier).show('Artist picture updated');
-    }
+          .setPicturePath(widget.artistName, picked),
+    );
   }
 
   Future<String?> _showReplaceOrResetDialog({
@@ -242,47 +233,69 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
     bridge.triggerHaptic(type: 'click', enabled: haptics);
 
-    final box = _moreBtnKey.currentContext?.findRenderObject() as RenderBox?;
-    final anchor = box != null
-        ? box.localToGlobal(Offset(box.size.width, box.size.height))
-        : Offset(MediaQuery.sizeOf(context).width - 16, 400);
-
-    await showGeneralDialog<void>(
+    await showVyraIosMenuSheet<void>(
       context: context,
-      useRootNavigator: true,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss artist options',
-      barrierColor: const Color.fromRGBO(0, 0, 0, 0.34),
-      transitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (ctx, _, _) => _ArtistMorePopup(
-        anchor: anchor,
-        onLogo: () => _handlePickArtistLogo(logoPath),
-        onPicture: () => _handlePickArtistPicture(picPath),
-        onShuffle: () {
-          if (tracks.isEmpty) return;
-          final shuffled = List<Song>.of(tracks)..shuffle();
-          ref.read(vyraAudioHandlerProvider).playQueue(shuffled);
-        },
-        onPlayNext: () {
-          final audio = ref.read(vyraAudioHandlerProvider);
-          for (final t in tracks.reversed) {
-            audio.playNext(t);
-          }
-          ref.read(vyraToastProvider.notifier).show('Playing next');
-        },
-        onAddToQueue: () {
-          final audio = ref.read(vyraAudioHandlerProvider);
-          for (final t in tracks) {
-            audio.addToQueue(t);
-          }
-          ref.read(vyraToastProvider.notifier).show('Added to queue');
-        },
-        onAddAllToPlaylist: () => _showAddAllToPlaylistDialog(tracks),
+      header: VyraIosMenuHeader(
+        artworkPath: picPath,
+        song: picPath == null ? tracks.firstOrNull : null,
+        title: widget.artistName,
+        subtitle:
+            '${tracks.length} ${tracks.length == 1 ? 'song' : 'songs'}',
+        leadingIcon: Icons.person_rounded,
+        circularArtwork: true,
       ),
-      transitionBuilder: (ctx, anim, _, child) => FadeTransition(
-        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
-        child: child,
-      ),
+      quickActions: [
+        VyraIosQuickAction(
+          icon: Icons.shuffle_rounded,
+          label: 'Shuffle',
+          onTap: () {
+            if (tracks.isEmpty) return;
+            final shuffled = List<Song>.of(tracks)..shuffle();
+            ref.read(vyraAudioHandlerProvider).playQueue(shuffled);
+          },
+        ),
+        VyraIosQuickAction(
+          icon: Icons.playlist_play_rounded,
+          label: 'Play next',
+          onTap: () {
+            final audio = ref.read(vyraAudioHandlerProvider);
+            for (final t in tracks.reversed) {
+              audio.playNext(t);
+            }
+            ref.read(vyraToastProvider.notifier).show('Playing next');
+          },
+        ),
+        VyraIosQuickAction(
+          icon: Icons.playlist_add_rounded,
+          label: 'Playlist',
+          onTap: () => _showAddAllToPlaylistDialog(tracks),
+        ),
+      ],
+      items: [
+        VyraIosMenuItem(
+          label: 'Add to queue',
+          icon: Icons.queue_music_rounded,
+          onTap: () {
+            final audio = ref.read(vyraAudioHandlerProvider);
+            for (final t in tracks) {
+              audio.addToQueue(t);
+            }
+            ref.read(vyraToastProvider.notifier).show('Added to queue');
+          },
+        ),
+        VyraIosMenuItem(
+          label: 'Artist logo',
+          icon: Icons.edit_outlined,
+          onTap: () => _handlePickArtistLogo(logoPath),
+        ),
+        VyraIosMenuItem(
+          label: picPath != null && picPath.isNotEmpty
+              ? 'Change artist photo'
+              : 'Add artist photo',
+          icon: Icons.image_outlined,
+          onTap: () => _handlePickArtistPicture(picPath),
+        ),
+      ],
     );
   }
 
@@ -643,20 +656,23 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                PopupMenuButton<_ArtistTrackSort>(
-                  color: isDark ? const Color(0xFF232227) : Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  onSelected: (opt) => setState(() => _trackSort = opt),
-                  itemBuilder: (_) => _ArtistTrackSort.values
-                      .map(
-                        (o) => PopupMenuItem(
-                          value: o,
-                          child: Text(o.label),
+                GestureDetector(
+                  onTap: () => showVyraIosMenuSheet<void>(
+                    context: context,
+                    header: const VyraIosMenuHeader(
+                      title: 'Sort Tracks',
+                      leadingIcon: Icons.sort_rounded,
+                    ),
+                    items: [
+                      for (final o in _ArtistTrackSort.values)
+                        VyraIosMenuItem(
+                          label: o.label,
+                          icon: Icons.sort_rounded,
+                          isSelected: _trackSort == o,
+                          onTap: () => setState(() => _trackSort = o),
                         ),
-                      )
-                      .toList(),
+                    ],
+                  ),
                   child: _ArtistMetaPill(
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -771,184 +787,6 @@ class _ArtistMetaPill extends StatelessWidget {
         ),
       ),
       child: Center(widthFactor: 1.0, child: child),
-    );
-  }
-}
-
-class _ArtistMorePopup extends StatefulWidget {
-  const _ArtistMorePopup({
-    required this.anchor,
-    required this.onLogo,
-    required this.onPicture,
-    required this.onShuffle,
-    required this.onPlayNext,
-    required this.onAddToQueue,
-    required this.onAddAllToPlaylist,
-  });
-
-  final Offset anchor;
-  final VoidCallback onLogo;
-  final VoidCallback onPicture;
-  final VoidCallback onShuffle;
-  final VoidCallback onPlayNext;
-  final VoidCallback onAddToQueue;
-  final VoidCallback onAddAllToPlaylist;
-
-  @override
-  State<_ArtistMorePopup> createState() => _ArtistMorePopupState();
-}
-
-class _ArtistMorePopupState extends State<_ArtistMorePopup>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _spring;
-
-  @override
-  void initState() {
-    super.initState();
-    _spring = AnimationController.unbounded(vsync: this, value: 0.0);
-    _spring.animateWith(
-      SpringSimulation(
-        SpringDescription.withDampingRatio(
-          mass: 1.0,
-          stiffness: 420.0,
-          ratio: 0.82,
-        ),
-        0.0,
-        1.0,
-        0.0,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _spring.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    final media = MediaQuery.of(context);
-    const menuW = 248.0;
-    const estH = 6 * 46.0 + 16.0;
-    final top = (widget.anchor.dy + 8).clamp(
-      media.padding.top + 12,
-      media.size.height - media.padding.bottom - estH - 12,
-    );
-
-    final rows = <(String, IconData, VoidCallback)>[
-      ('Artist logo', Icons.edit_outlined, widget.onLogo),
-      ('Artist picture', Icons.image_outlined, widget.onPicture),
-      ('Shuffle', Icons.shuffle_rounded, widget.onShuffle),
-      ('Play next', Icons.playlist_play_rounded, widget.onPlayNext),
-      ('Add to queue', Icons.queue_music_rounded, widget.onAddToQueue),
-      (
-        'Add all to playlist',
-        Icons.playlist_add_rounded,
-        widget.onAddAllToPlaylist,
-      ),
-    ];
-
-    return Stack(
-      children: [
-        Positioned(
-          right: 16,
-          top: top,
-          child: AnimatedBuilder(
-            animation: _spring,
-            builder: (_, child) {
-              final t = _spring.value;
-              final scale = 0.72 + 0.28 * t;
-              return Opacity(
-                opacity: t.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: scale.clamp(0.65, 1.06),
-                  alignment: Alignment.topRight,
-                  child: child,
-                ),
-              );
-            },
-            child: Material(
-              type: MaterialType.transparency,
-              child: Container(
-                width: menuW,
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E24) : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.10)
-                        : Colors.black.withValues(alpha: 0.06),
-                    width: 0.6,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.52 : 0.16,
-                      ),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < rows.length; i++) ...[
-                      if (i > 0)
-                        Divider(
-                          height: 0.5,
-                          thickness: 0.5,
-                          indent: 12,
-                          endIndent: 12,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : Colors.black.withValues(alpha: 0.06),
-                        ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () {
-                          Navigator.pop(context);
-                          rows[i].$3();
-                        },
-                        child: SizedBox(
-                          height: 46,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    rows[i].$1,
-                                    style: TextStyle(
-                                      color: tokens.textPrimary,
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w500,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  rows[i].$2,
-                                  size: 20,
-                                  color: tokens.textMuted,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

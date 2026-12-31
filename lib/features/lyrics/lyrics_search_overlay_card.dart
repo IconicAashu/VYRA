@@ -1,7 +1,10 @@
+import 'dart:ui';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
+import '../player/player_ambient_backdrop.dart';
 import 'lyrics_repository.dart';
 
 /// Clean floating dark "Search Lyrics" card rendered identically inside
@@ -89,7 +92,7 @@ class _LyricsSearchOverlayCardState
 
   @override
   Widget build(BuildContext context) {
-    final playingSec = (widget.song.durationMs / 1000).round();
+    final durationLabel = formatPlayerTimeMs(widget.song.durationMs);
 
     return Material(
       type: MaterialType.transparency,
@@ -98,98 +101,107 @@ class _LyricsSearchOverlayCardState
           borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.48),
+              color: Colors.black.withValues(alpha: 0.42),
               blurRadius: 28,
               offset: const Offset(0, 12),
             ),
           ],
         ),
-        child: Container(
-          key: const ValueKey('lyrics_search_overlay_surface'),
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: const Color(0xF515151A),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.14),
-              width: 1.0,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: 20,
+              sigmaY: 20,
+              tileMode: TileMode.clamp,
             ),
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.search_rounded,
-                    color: Colors.white.withValues(alpha: 0.92),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text(
-                      'Search Lyrics',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                  ),
-                  if (playingSec > 0) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3.5,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(50),
-                        color: Colors.white.withValues(alpha: 0.14),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.timer_outlined,
-                            size: 12.5,
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Playing: ${LyricsMatcher.formatDurationSec(playingSec)}',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.90),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  GestureDetector(
-                    onTap: widget.onDismiss,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.14),
-                      ),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        color: Colors.white,
-                        size: 17,
-                      ),
-                    ),
-                  ),
-                ],
+            child: Container(
+              key: const ValueKey('lyrics_search_overlay_surface'),
+              decoration: BoxDecoration(
+                color: const Color(0x9E141418),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: const Color(0x2EFFFFFF),
+                  width: 0.85,
+                ),
               ),
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.search_rounded,
+                        color: Colors.white.withValues(alpha: 0.92),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Search Lyrics',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                      if (widget.song.durationMs > 0) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(50),
+                            color: const Color(0x24FFFFFF),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer_outlined,
+                                size: 12.5,
+                                color: Colors.white.withValues(alpha: 0.88),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Playing: $durationLabel',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  decoration: TextDecoration.none,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      GestureDetector(
+                        onTap: widget.onDismiss,
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0x24FFFFFF),
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.white,
+                            size: 17,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -444,6 +456,8 @@ class _LyricsSearchOverlayCardState
             ],
           ),
         ),
+          ),
+        ),
       ),
     );
   }
@@ -505,28 +519,62 @@ class _DarkGlassField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Isolate from global Light-Mode InputDecorationTheme so white inner bars
+    // NEVER leak inside dark frosted Search Lyrics capsules!
     return Container(
       height: 42,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
+        color: const Color(0x1EFFFFFF),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.18),
-          width: 0.75,
+          color: const Color(0x24FFFFFF),
+          width: 0.6,
         ),
       ),
-      child: TextField(
-        controller: controller,
-        onSubmitted: onSubmitted,
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(color: Colors.white, fontSize: 13.5),
-        decoration: InputDecoration(
-          isDense: true,
-          border: InputBorder.none,
-          hintText: hint,
-          hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.45)),
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          inputDecorationTheme: const InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.transparent,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            errorBorder: InputBorder.none,
+            focusedErrorBorder: InputBorder.none,
+          ),
+        ),
+        child: TextField(
+          controller: controller,
+          onSubmitted: onSubmitted,
+          textInputAction: TextInputAction.search,
+          cursorColor: const Color(0xFFFF453A),
+          style: const TextStyle(
+            color: Color(0xFFFFFFFF),
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            decoration: TextDecoration.none,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: Colors.transparent,
+            contentPadding: EdgeInsets.zero,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            errorBorder: InputBorder.none,
+            focusedErrorBorder: InputBorder.none,
+            hintText: hint,
+            hintStyle: const TextStyle(
+              color: Color(0x8AFFFFFF),
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
         ),
       ),
     );

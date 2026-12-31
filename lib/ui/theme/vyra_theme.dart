@@ -2,6 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
 
+/// Unified smooth elastic rubber-band scroll physics across all VYRA tabs &
+/// sub-screens (matches `ArtistsScreen` feel even when content fits viewport).
+const ScrollPhysics vyraScrollPhysics = BouncingScrollPhysics(
+  parent: AlwaysScrollableScrollPhysics(),
+);
+
 @immutable
 class VyraColors extends ThemeExtension<VyraColors> {
   const VyraColors({
@@ -50,63 +56,96 @@ class VyraColors extends ThemeExtension<VyraColors> {
 
   static const VyraColors light = VyraColors(
     isDark: false,
-    canvas: Color(0xFFFFFFFF),
-    surface: Color(0xFFF6F6F9),
-    secondarySurface: Color(0xFFEEEEF3),
-    softPill: Color(0xFFEFEFF3),
-    textPrimary: Color(0xFF111115),
-    textSecondary: Color(0xFF565764),
-    textMuted: Color(0xFF6E6E73),
-    textDisabled: Color(0xFFA1A1AA),
-    divider: Color(0x12000000),
-    dashedDivider: Color(0x33000000),
-    glassTint: Color(0xE6FFFFFF),
-    glassBorder: Color(0x1A000000),
-    accent: Color(0xFF18181C),
+    canvas: Color(0xFFF4F3F0),
+    surface: Color(0xFFFFFFFF),
+    secondarySurface: Color(0xFFEAE9E4),
+    softPill: Color(0xFFEAE9E4),
+    textPrimary: Color(0xFF141416),
+    textSecondary: Color(0xFF6C6B70),
+    textMuted: Color(0xFF9A989E),
+    textDisabled: Color(0xFFC1BFC5),
+    divider: Color(0x0F141416),
+    dashedDivider: Color(0x16141416),
+    glassTint: Color(0xE8FFFFFF),
+    glassBorder: Color(0x0C141416),
+    accent: Color(0xFF141416),
     onAccent: Color(0xFFFFFFFF),
-    error: Color(0xFFD32F2F),
-    success: Color(0xFF2E7D32),
-    artistPlaceholderBg: Color(0xFFE9E9ED),
-    artistPlaceholderIcon: Color(0xFF7B7B85),
-    cardShadow: Color(0x16141418),
+    error: Color(0xFFE04B5A),
+    success: Color(0xFF22A055),
+    artistPlaceholderBg: Color(0xFFEAE9E4),
+    artistPlaceholderIcon: Color(0xFF9A989E),
+    cardShadow: Color(0x0A141416),
   );
 
   static const VyraColors dark = VyraColors(
     isDark: true,
-    canvas: Color(0xFF0A0A0D),
-    surface: Color(0xFF1A1A20),
-    secondarySurface: Color(0xFF25252B),
-    softPill: Color(0xFF1E1E24),
-    textPrimary: Color(0xFFFFFFFF),
-    textSecondary: Color(0xFFA6A6B0),
-    textMuted: Color(0xFF9A9AA2),
-    textDisabled: Color(0xFF63636B),
-    divider: Color(0x14FFFFFF),
-    dashedDivider: Color(0x33FFFFFF),
-    glassTint: Color(0xE01E1E24),
-    glassBorder: Color(0x24FFFFFF),
+    canvas: Color(0xFF000000),
+    surface: Color(0xFF0B0B0E),
+    secondarySurface: Color(0xFF141419),
+    softPill: Color(0xFF141419),
+    textPrimary: Color(0xFFF5F5F7),
+    textSecondary: Color(0xFF8E8E98),
+    textMuted: Color(0xFF5E5E68),
+    textDisabled: Color(0xFF3E3E46),
+    divider: Color(0x1CFFFFFF),
+    dashedDivider: Color(0x1EFFFFFF),
+    glassTint: Color(0xEB0B0B0F),
+    glassBorder: Color(0x1CFFFFFF),
     accent: Color(0xFFFFFFFF),
-    onAccent: Color(0xFF0C0C0E),
-    error: Color(0xFFFF4D4D),
+    onAccent: Color(0xFF000000),
+    error: Color(0xFFFF5C6C),
     success: Color(0xFF34D399),
-    artistPlaceholderBg: Color(0xFF202026),
-    artistPlaceholderIcon: Color(0xFF8C8C96),
-    cardShadow: Color(0x66000000),
+    artistPlaceholderBg: Color(0xFF141419),
+    artistPlaceholderIcon: Color(0xFF5E5E68),
+    cardShadow: Color(0x52000000),
   );
+
+  /// Ultra-faint divider hairline.
+  Color get hairlineBorder => divider;
+
+  /// Soft tonal fill (`#23232C` Dark / `#EAE9E4` Light).
+  Color get elevatedSurface => secondarySurface;
+
+  /// Restrained coral-rose micro accent (`#FF5C6C` Dark / `#E04B5A` Light).
+  Color get microAccent => error;
+
+  /// Active row blush tint (`10%` / `12%` coral-rose).
+  Color get activeRowBlush =>
+      isDark ? const Color(0x1FFF5C6C) : const Color(0x14E04B5A);
+
+  /// Lossless / active output indicator dot.
+  Color get statusGreen => success;
+
+  /// Whisper-soft warm card shadow for borderless Satin Pearl cards.
+  List<BoxShadow> get softCardShadow => isDark
+      ? const [
+          BoxShadow(
+            color: Color(0x36000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ]
+      : const [
+          BoxShadow(
+            color: Color(0x0A141416),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ];
 
   VyraColors withAccentPreset(VyraAccentPreset preset) {
     final color = switch (preset) {
-      VyraAccentPreset.neutral => isDark ? const Color(0xFFFFFFFF) : const Color(0xFF18181C),
+      VyraAccentPreset.neutral => isDark ? const Color(0xFFFFFFFF) : const Color(0xFF141416),
       VyraAccentPreset.violet => isDark ? const Color(0xFFA78BFA) : const Color(0xFF5B45E0),
       VyraAccentPreset.blue => isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB),
       VyraAccentPreset.teal => isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0D9488),
-      VyraAccentPreset.green => isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+      VyraAccentPreset.green => isDark ? const Color(0xFF34D399) : const Color(0xFF22A055),
       VyraAccentPreset.orange => isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C),
-      VyraAccentPreset.rose => isDark ? const Color(0xFFFB7185) : const Color(0xFFE11D48),
+      VyraAccentPreset.rose => isDark ? const Color(0xFFFF5C6C) : const Color(0xFFE04B5A),
     };
     return copyWith(
       accent: color,
-      onAccent: isDark ? const Color(0xFF0B0B0F) : const Color(0xFFFFFFFF),
+      onAccent: isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF),
     );
   }
 
@@ -260,6 +299,72 @@ class VyraTheme {
         error: tokens.error,
       ),
       textTheme: _sanitizeTextTheme(base.textTheme, tokens.textPrimary),
+      dividerTheme: DividerThemeData(
+        color: tokens.divider,
+        thickness: 0.5,
+        space: 1,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: isDark ? const Color(0xFF0C0C10) : const Color(0xFFFFFFFF),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+        ),
+        titleTextStyle: TextStyle(
+          color: tokens.textPrimary,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.3,
+          decoration: TextDecoration.none,
+        ),
+        contentTextStyle: TextStyle(
+          color: tokens.textSecondary,
+          fontSize: 14,
+          height: 1.45,
+          decoration: TextDecoration.none,
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: isDark ? const Color(0xFF0C0C10) : const Color(0xFFFFFFFF),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: isDark ? const Color(0xFF0E0E12) : const Color(0xFFFFFFFF),
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: isDark ? 0.56 : 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        textStyle: TextStyle(
+          color: tokens.textPrimary,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          decoration: TextDecoration.none,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: isDark ? const Color(0xFF0E0E12) : const Color(0xFFEEEEF2),
+        hintStyle: TextStyle(color: tokens.textMuted, fontSize: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: BorderSide.none,
+        ),
+      ),
       extensions: [tokens],
     );
   }
@@ -270,20 +375,20 @@ class VyraTheme {
     required Color? seed,
     required bool isDark,
     Color fallbackLight = const Color(0xFFEAECEF),
-    Color fallbackDark = const Color(0xFF101114),
+    Color fallbackDark = const Color(0xFF000000),
   }) {
     if (seed == null) return isDark ? fallbackDark : fallbackLight;
     final hsl = HSLColor.fromColor(seed);
     if (hsl.saturation < 0.08) {
       return isDark ? fallbackDark : fallbackLight;
     }
-    final base = isDark ? const Color(0xFF0C0C10) : const Color(0xFFF4F6F4);
+    final base = isDark ? const Color(0xFF000000) : const Color(0xFFF4F6F4);
     final tuned = HSLColor.fromAHSL(
       1.0,
       hsl.hue,
       hsl.saturation.clamp(0.24, isDark ? 0.56 : 0.52),
-      isDark ? 0.36 : 0.56,
+      isDark ? 0.30 : 0.56,
     ).toColor();
-    return Color.lerp(base, tuned, isDark ? 0.22 : 0.16)!;
+    return Color.lerp(base, tuned, isDark ? 0.18 : 0.16)!;
   }
 }

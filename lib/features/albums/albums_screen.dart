@@ -1,4 +1,6 @@
 import 'package:flutter/physics.dart';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,12 +8,11 @@ import '../../core/models/models.dart';
 import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/vyra_artwork_image.dart';
-import '../../ui/components/vyra_dividers.dart';
 import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
-import '../../ui/components/vyra_view_mode_switcher.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../root/pinned_settings_gear.dart';
 
 /// Exact 5 sort options for Albums tab.
 enum _AlbumSort {
@@ -178,21 +179,10 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
     final tokens = VyraTheme.of(context);
     final albums = ref.watch(aggregatedLibraryProvider.select((l) => l.albums));
     final sorted = _sortAlbums(albums);
-    final viewMode = ref.watch(
-      vyraViewPrefsProvider.select((p) => p.albumsViewMode),
-    );
     final activeAlbumId = ref.watch(
       playbackSnapshotProvider.select((s) => s.value?.currentSong?.albumId),
     );
-    final topAlbum = albums.isNotEmpty
-        ? (List<Album>.of(albums)
-              ..sort((a, b) {
-                final bp = b.tracks.fold<int>(0, (s, t) => s + t.playCount);
-                final ap = a.tracks.fold<int>(0, (s, t) => s + t.playCount);
-                return bp.compareTo(ap);
-              }))
-            .first
-        : null;
+    final customCovers = ref.watch(albumCustomCoversProvider);
     final topPad = MediaQuery.paddingOf(context).top;
     final bridge = ref.read(vyraPlatformBridgeProvider);
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
@@ -205,9 +195,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
         CustomScrollView(
           controller: _scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(700),
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
+          physics: vyraScrollPhysics,
           slivers: [
             // Header ("Albums" 30px ExtraBold + right disc icon+count, below gear lane)
             SliverToBoxAdapter(
@@ -254,22 +242,10 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
               ),
             ),
 
-            // TOP ALBUM spotlight banner (artwork-tinted pastel gradient + sheen)
-            if (topAlbum != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                  child: _TopAlbumSpotlightCard(
-                    album: topAlbum,
-                    onTap: () => widget.onOpenAlbum(topAlbum.id),
-                  ),
-                ),
-              ),
-
-            // Action Controls Row: 38×38 Sort | 38×38 Locate | 40px 3-Mode View Switcher
+            // Rounded & Bold Action Controls (Locked to 3-col grid — NO view switcher!)
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                 child: Row(
                   children: [
                     VyraPressScale(
@@ -277,37 +253,101 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
                       onTap: () => _openSortPopup(context),
                       child: Container(
                         key: _sortBtnKey,
-                        width: 38,
-                        height: 38,
+                        height: 41,
+                        padding: const EdgeInsets.symmetric(horizontal: 17),
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
                           color: tokens.isDark
-                              ? const Color(0xFF1E1E24)
-                              : Colors.white,
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
+                          borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: tokens.isDark
-                                ? Colors.white.withValues(alpha: 0.10)
-                                : Colors.black.withValues(alpha: 0.06),
-                            width: 0.6,
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: tokens.isDark ? 0.34 : 0.08,
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.sort_rounded,
+                              size: 19,
+                              color: tokens.isDark
+                                  ? const Color(0xFFFFFFFF)
+                                  : const Color(0xFF000000),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              _sort.label,
+                              style: TextStyle(
+                                color: tokens.isDark
+                                    ? const Color(0xFFFFFFFF)
+                                    : const Color(0xFF000000),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
                               ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
                             ),
                           ],
                         ),
-                        child: Icon(
-                          Icons.sort_rounded,
-                          size: 18,
-                          color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    VyraPressScale(
+                      pressedScale: 0.90,
+                      onTap: () {
+                        bridge.triggerHaptic(type: 'click', enabled: haptics);
+                        setState(() => _asc = !_asc);
+                      },
+                      child: Container(
+                        width: 41,
+                        height: 41,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: tokens.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
+                          border: Border.all(
+                            color: tokens.isDark
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
+                          ),
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                        ),
+                        child: Center(
+                          child: Icon(
+                            _asc
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 20,
+                            weight: 700,
+                            color: tokens.isDark
+                                ? const Color(0xFFFFFFFF)
+                                : const Color(0xFF000000),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 9),
+                    const SizedBox(width: 10),
                     VyraPressScale(
                       pressedScale: 0.90,
                       onTap: () {
@@ -326,11 +366,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
                           return;
                         }
                         setState(() => _highlightedAlbumId = activeAlbumId);
-                        final rowOffset = switch (viewMode) {
-                          VyraViewMode.grid3 => (idx ~/ 3) * 165.0,
-                          VyraViewMode.grid2 => (idx ~/ 2) * 225.0,
-                          VyraViewMode.list => idx * 66.0,
-                        };
+                        final rowOffset = (idx ~/ 3) * 165.0;
                         _scrollController.animateTo(
                           (160.0 + rowOffset).clamp(
                             0.0,
@@ -346,49 +382,46 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
                         });
                       },
                       child: Container(
-                        width: 38,
-                        height: 38,
+                        width: 41,
+                        height: 41,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: tokens.isDark
-                              ? const Color(0xFF1E1E24)
-                              : Colors.white,
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
                           border: Border.all(
                             color: tokens.isDark
-                                ? Colors.white.withValues(alpha: 0.10)
-                                : Colors.black.withValues(alpha: 0.06),
-                            width: 0.6,
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: tokens.isDark ? 0.34 : 0.08,
-                              ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
                         ),
-                        child: Icon(
-                          Icons.near_me_rounded,
-                          size: 18,
-                          color: tokens.textPrimary,
+                        child: Center(
+                          child: Icon(
+                            Icons.near_me_rounded,
+                            size: 19,
+                            color: tokens.isDark
+                                ? const Color(0xFFFFFFFF)
+                                : const Color(0xFF000000),
+                          ),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    VyraViewModeSwitcher(
-                      mode: viewMode,
-                      onChanged: (m) => ref
-                          .read(vyraViewPrefsProvider.notifier)
-                          .setAlbumsViewMode(m),
                     ),
                   ],
                 ),
               ),
             ),
 
-            // Smooth 220ms AnimatedSwitcher across 3 view modes
+            // Permanently locked 3-column grid view
             if (sorted.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -401,38 +434,19 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
               )
             else
               SliverToBoxAdapter(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: KeyedSubtree(
-                    key: ValueKey('albums_mode_${viewMode.name}'),
-                    child: switch (viewMode) {
-                      VyraViewMode.grid2 => _AlbumsGrid(
-                          albums: sorted,
-                          cols: 2,
-                          highlightedAlbumId: _highlightedAlbumId,
-                          onOpenAlbum: widget.onOpenAlbum,
-                        ),
-                      VyraViewMode.grid3 => _AlbumsGrid(
-                          albums: sorted,
-                          cols: 3,
-                          highlightedAlbumId: _highlightedAlbumId,
-                          onOpenAlbum: widget.onOpenAlbum,
-                        ),
-                      VyraViewMode.list => _AlbumsList(
-                          albums: sorted,
-                          highlightedAlbumId: _highlightedAlbumId,
-                          onOpenAlbum: widget.onOpenAlbum,
-                        ),
-                    },
-                  ),
+                child: _AlbumsGrid(
+                  albums: sorted,
+                  cols: 3,
+                  highlightedAlbumId: _highlightedAlbumId,
+                  customCovers: customCovers,
+                  onOpenAlbum: widget.onOpenAlbum,
                 ),
               ),
 
             SliverToBoxAdapter(
               child: SizedBox(
-                height: MediaQuery.paddingOf(context).bottom + 176,
+                height: MediaQuery.paddingOf(context).bottom +
+                    VyraTabLayout.scrollBottomClearance,
               ),
             ),
           ],
@@ -529,388 +543,19 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen>
   }
 }
 
-class _TopAlbumSpotlightCard extends ConsumerWidget {
-  const _TopAlbumSpotlightCard({
-    required this.album,
-    required this.onTap,
-  });
-
-  final Album album;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    final first = album.tracks.firstOrNull;
-    final palette = first != null
-        ? ref
-            .watch(
-              vyraPaletteProvider(
-                ArtworkRequest(
-                  songId: first.id,
-                  albumId: album.id,
-                  albumName: album.title,
-                  sizePx: 64,
-                  contentUri: first.contentUri,
-                  filePath: first.filePath,
-                  fileSize: first.sizeBytes,
-                  dateModified: first.dateModified,
-                  isAlbumEntity: true,
-                ),
-              ),
-            )
-            .value
-        : null;
-    final seed = palette != null ? Color(palette.primaryArgb) : null;
-    final Color bgStart;
-    final Color bgEnd;
-    final Color mutedInk;
-    final Color shadowTint;
-
-    if (seed != null) {
-      final hsl = HSLColor.fromColor(seed);
-      final isMono = hsl.saturation < 0.10;
-      if (isDark) {
-        bgStart = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.08 : 0.34,
-          0.22,
-        ).toColor();
-        bgEnd = HSLColor.fromAHSL(
-          1.0,
-          (hsl.hue + 14) % 360,
-          isMono ? 0.06 : 0.30,
-          0.14,
-        ).toColor();
-        mutedInk = Colors.white.withValues(alpha: 0.78);
-        shadowTint = Colors.black;
-      } else {
-        bgStart = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.06 : 0.56,
-          0.93,
-        ).toColor();
-        bgEnd = HSLColor.fromAHSL(
-          1.0,
-          (hsl.hue + 16) % 360,
-          isMono ? 0.10 : 0.62,
-          isMono ? 0.85 : 0.82,
-        ).toColor();
-        mutedInk = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.08 : 0.46,
-          0.26,
-        ).toColor();
-        shadowTint = bgEnd;
-      }
-    } else {
-      bgStart = isDark ? const Color(0xFF1A2520) : const Color(0xFFDFF6CE);
-      bgEnd = isDark ? const Color(0xFF131918) : const Color(0xFFA4EAA8);
-      mutedInk = isDark ? Colors.white70 : const Color(0xFF2D5B34);
-      shadowTint = isDark ? Colors.black : const Color(0xFF6BC978);
-    }
-    final plays = album.tracks.fold<int>(0, (s, t) => s + t.playCount);
-
-    return VyraPressScale(
-      pressedScale: 0.97,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 86),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [bgStart, bgEnd],
-          ),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.18)
-                : Colors.white.withValues(alpha: 0.70),
-            width: 1.1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: shadowTint.withValues(alpha: isDark ? 0.42 : 0.24),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-              spreadRadius: -2,
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.08),
-              blurRadius: 5,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(21),
-          child: Stack(
-            children: [
-              // Subtle diagonal specular sheen
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: const Alignment(-0.9, -1.0),
-                        end: const Alignment(0.7, 1.0),
-                        stops: const [0.0, 0.38, 0.52, 1.0],
-                        colors: [
-                          Colors.white.withValues(alpha: isDark ? 0.08 : 0.34),
-                          Colors.white.withValues(alpha: isDark ? 0.04 : 0.14),
-                          Colors.white.withValues(alpha: 0.0),
-                          Colors.white.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // Rich decorative curved wave band + disc silhouette + scattered musical notes
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: _TopAlbumPatternPainter(
-                      ink: mutedInk,
-                      isDark: isDark,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDark ? 0.40 : 0.18,
-                            ),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: VyraArtworkImage(
-                        songId: first?.id ?? '',
-                        albumId: album.id,
-                        albumName: album.title,
-                        contentUri: first?.contentUri ?? '',
-                        filePath: first?.filePath ?? '',
-                        fileSize: first?.sizeBytes ?? 0,
-                        dateModified: first?.dateModified ?? 0,
-                        isAlbumEntity: true,
-                        sizePx: 220,
-                        width: 58,
-                        height: 58,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // TOP-RIGHT anchored plays pill on same line as "TOP ALBUM"!
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'TOP ALBUM',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: mutedInk,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.18)
-                                      : Colors.white.withValues(alpha: 0.68),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.16)
-                                        : Colors.white.withValues(alpha: 0.85),
-                                    width: 0.8,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: isDark ? 0.22 : 0.06,
-                                      ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 1.5),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.play_arrow_outlined,
-                                      size: 13.5,
-                                      color: tokens.textPrimary,
-                                    ),
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      '$plays plays',
-                                      style: TextStyle(
-                                        color: tokens.textPrimary,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: VyraTheme.tabularFigures,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          // FULL unobstructed width for Title & Artist!
-                          VyraFadingText(
-                            album.title,
-                            useShaderFade: true,
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          VyraFadingText(
-                            album.artist,
-                            useShaderFade: true,
-                            style: TextStyle(
-                              color: mutedInk,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TopAlbumPatternPainter extends CustomPainter {
-  const _TopAlbumPatternPainter({required this.ink, required this.isDark});
-
-  final Color ink;
-  final bool isDark;
-
-  void _drawNoteGlyph(
-    Canvas canvas,
-    String glyph,
-    Offset center,
-    double size,
-    double angleRad,
-    Color color,
-  ) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: glyph,
-        style: TextStyle(
-          color: color,
-          fontSize: size,
-          fontWeight: FontWeight.w700,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(angleRad);
-    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
-    canvas.restore();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    final wavePath = Path()
-      ..moveTo(w * 0.44, h)
-      ..quadraticBezierTo(w * 0.68, h * 0.34, w, h * 0.14)
-      ..lineTo(w, h)
-      ..close();
-    canvas.drawPath(
-      wavePath,
-      Paint()
-        ..color = Colors.white.withValues(alpha: isDark ? 0.05 : 0.24),
-    );
-
-    final discCenter = Offset(w - 14, h + 6);
-    canvas.drawCircle(
-      discCenter,
-      44,
-      Paint()..color = ink.withValues(alpha: isDark ? 0.08 : 0.07),
-    );
-    canvas.drawCircle(
-      discCenter,
-      18,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = ink.withValues(alpha: isDark ? 0.10 : 0.09),
-    );
-
-    final noteColor = ink.withValues(alpha: isDark ? 0.16 : 0.15);
-    _drawNoteGlyph(canvas, '♫', Offset(w - 28, h - 18), 22, -0.22, noteColor);
-    _drawNoteGlyph(canvas, '♪', Offset(w - 64, h - 22), 16, 0.24, noteColor);
-    _drawNoteGlyph(canvas, '♪', Offset(w - 44, h - 42), 13, -0.35, noteColor);
-    _drawNoteGlyph(canvas, '♫', Offset(w - 94, h - 16), 14, 0.14, noteColor);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TopAlbumPatternPainter old) =>
-      old.ink != ink || old.isDark != isDark;
-}
-
 class _AlbumsGrid extends StatelessWidget {
   const _AlbumsGrid({
     required this.albums,
     required this.cols,
     required this.highlightedAlbumId,
+    required this.customCovers,
     required this.onOpenAlbum,
   });
 
   final List<Album> albums;
   final int cols;
   final String? highlightedAlbumId;
+  final Map<String, String> customCovers;
   final void Function(String albumId) onOpenAlbum;
 
   @override
@@ -981,19 +626,54 @@ class _AlbumsGrid extends StatelessWidget {
                                     ),
                                   ],
                           ),
-                          child: VyraArtworkImage(
-                            songId: first?.id ?? '',
-                            albumId: album.id,
-                            albumName: album.title,
-                            contentUri: first?.contentUri ?? '',
-                            filePath: first?.filePath ?? '',
-                            fileSize: first?.sizeBytes ?? 0,
-                            dateModified: first?.dateModified ?? 0,
-                            isAlbumEntity: true,
-                            sizePx: isCompact3 ? 280 : 420,
-                            borderRadius:
-                                BorderRadius.circular(isCompact3 ? 12 : 16),
-                          ),
+                          child: () {
+                            final cp = customCovers[album.id];
+                            final hasCustom = cp != null &&
+                                cp.isNotEmpty &&
+                                File(cp).existsSync();
+                            if (hasCustom) {
+                              return ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  isCompact3 ? 12 : 16,
+                                ),
+                                child: Image.file(
+                                  File(cp),
+                                  key: ValueKey('album_grid_custom_$cp'),
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.center,
+                                  cacheWidth: isCompact3 ? 280 : 420,
+                                  errorBuilder: (_, _, _) => VyraArtworkImage(
+                                    songId: first?.id ?? '',
+                                    albumId: album.id,
+                                    albumName: album.title,
+                                    contentUri: first?.contentUri ?? '',
+                                    filePath: first?.filePath ?? '',
+                                    fileSize: first?.sizeBytes ?? 0,
+                                    dateModified: first?.dateModified ?? 0,
+                                    isAlbumEntity: true,
+                                    sizePx: isCompact3 ? 280 : 420,
+                                    borderRadius: BorderRadius.circular(
+                                      isCompact3 ? 12 : 16,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                            return VyraArtworkImage(
+                              songId: first?.id ?? '',
+                              albumId: album.id,
+                              albumName: album.title,
+                              contentUri: first?.contentUri ?? '',
+                              filePath: first?.filePath ?? '',
+                              fileSize: first?.sizeBytes ?? 0,
+                              dateModified: first?.dateModified ?? 0,
+                              isAlbumEntity: true,
+                              sizePx: isCompact3 ? 280 : 420,
+                              borderRadius: BorderRadius.circular(
+                                isCompact3 ? 12 : 16,
+                              ),
+                            );
+                          }(),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -1039,91 +719,6 @@ class _AlbumsGrid extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _AlbumsList extends StatelessWidget {
-  const _AlbumsList({
-    required this.albums,
-    required this.highlightedAlbumId,
-    required this.onOpenAlbum,
-  });
-
-  final List<Album> albums;
-  final String? highlightedAlbumId;
-  final void Function(String albumId) onOpenAlbum;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    return Column(
-      children: [
-        for (var i = 0; i < albums.length; i++) ...[
-          if (i > 0) const VyraInsetDivider(startIndent: 76, endIndent: 16),
-          Builder(
-            builder: (context) {
-              final album = albums[i];
-              final first = album.tracks.firstOrNull;
-              final highlighted = highlightedAlbumId == album.id;
-              return InkWell(
-                onTap: () => onOpenAlbum(album.id),
-                child: Container(
-                  color: highlighted
-                      ? tokens.accent.withValues(alpha: 0.08)
-                      : Colors.transparent,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      VyraArtworkImage(
-                        songId: first?.id ?? '',
-                        albumId: album.id,
-                        albumName: album.title,
-                        contentUri: first?.contentUri ?? '',
-                        filePath: first?.filePath ?? '',
-                        fileSize: first?.sizeBytes ?? 0,
-                        dateModified: first?.dateModified ?? 0,
-                        isAlbumEntity: true,
-                        sizePx: 160,
-                        width: 48,
-                        height: 48,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            VyraFadingText(
-                              album.title,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            VyraFadingText(
-                              album.artist,
-                              style: TextStyle(
-                                color: tokens.textMuted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ],
     );
   }
 }

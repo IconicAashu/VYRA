@@ -105,7 +105,15 @@ class MainActivity : AudioServiceActivity() {
         nativeBridge = VyraNativeBridge(
             activity = this,
             messenger = flutterEngine.dartExecutor.binaryMessenger
-        )
+        ).also { bridge ->
+            bridge.handleWidgetLaunchIntent(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        nativeBridge?.handleWidgetLaunchIntent(intent)
     }
 
     @Suppress("DEPRECATION")

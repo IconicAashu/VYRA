@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vyra_widget_title">#FFFFFFFF</color>
+    <color name="vyra_widget_subtitle">#FF8E8E93</color>
+    <color name="vyra_widget_accent">#FFFF453A</color>
+    <color name="vyra_widget_brand_tint">#88FFFFFF</color>
+    <color name="vyra_widget_progress_track">#38FFFFFF</color>
+    <color name="vyra_widget_preview_bg">#FF000000</color>
+    <color name="vyra_widget_preview_card">#FF141416</color>
+    <color name="vyra_widget_preview_rim">#29FFFFFF</color>
+    <color name="vyra_widget_preview_art">#FF242429</color>
+    <color name="vyra_widget_preview_line">#33FFFFFF</color>
+    <color name="vyra_widget_streak_bg">#2EFF453A</color>
+</resources>

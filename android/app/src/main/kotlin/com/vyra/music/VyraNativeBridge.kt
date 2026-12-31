@@ -6,6 +6,7 @@ import android.app.RecoverableSecurityException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -21,6 +22,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.media.RingtoneManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
@@ -30,6 +32,7 @@ import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -142,6 +145,11 @@ class VyraNativeBridge(
     private var pendingTextPick: MethodChannel.Result? = null
     private var pendingVideoPick: MethodChannel.Result? = null
     private var volumeReceiverRegistered = false
+    private var configReceiverRegistered = false
+    @Volatile
+    private var widgetListenerReady = false
+    @Volatile
+    private var pendingWidgetCommand: Map<String, String>? = null
 
     // Native Android AudioFX instances (safely released & re-attached on session changes)
     private var boundAudioSessionId: Int = 0
@@ -172,6 +180,14 @@ class VyraNativeBridge(
         }
     }
 
+    private val configChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_CONFIGURATION_CHANGED && context != null) {
+                VyraWidgetUpdater.enqueueUpdateAll(context)
+            }
+        }
+    }
+
     private val icuTransliterator: Transliterator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching {
@@ -191,14 +207,45 @@ class VyraNativeBridge(
     )
 
     init {
+        activeInstance = this
         channel.setMethodCallHandler(this)
         registerVolumeReceiver()
+        registerConfigReceiver()
         // One-time cleanup of poisoned legacy albumId-keyed artwork cache.
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val legacyDir = File(appContext.cacheDir, "vyra_art")
                 if (legacyDir.exists()) legacyDir.deleteRecursively()
             }
+        }
+    }
+
+    fun dispatchWidgetCommand(command: String, trackId: String): Boolean {
+        if (command.isBlank()) return false
+        val payload = mapOf("command" to command, "trackId" to trackId)
+        if (!widgetListenerReady) {
+            pendingWidgetCommand = payload
+            return false
+        }
+        mainHandler.post {
+            runCatching { channel.invokeMethod("onWidgetCommand", payload) }
+        }
+        return true
+    }
+
+    fun handleWidgetLaunchIntent(intent: Intent?) {
+        val cmd = intent?.getStringExtra(VyraWidgetUpdater.EXTRA_WIDGET_COMMAND)?.trim().orEmpty()
+        if (cmd.isEmpty()) return
+        val trackId = intent?.getStringExtra(VyraWidgetUpdater.EXTRA_TRACK_ID)?.trim().orEmpty()
+        intent?.removeExtra(VyraWidgetUpdater.EXTRA_WIDGET_COMMAND)
+        intent?.removeExtra(VyraWidgetUpdater.EXTRA_TRACK_ID)
+        val payload = mapOf("command" to cmd, "trackId" to trackId)
+        if (widgetListenerReady) {
+            mainHandler.post {
+                runCatching { channel.invokeMethod("onWidgetCommand", payload) }
+            }
+        } else {
+            pendingWidgetCommand = payload
         }
     }
 
@@ -215,7 +262,25 @@ class VyraNativeBridge(
         }
     }
 
+    private fun registerConfigReceiver() {
+        if (configReceiverRegistered) return
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                appContext.registerReceiver(configChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                appContext.registerReceiver(configChangeReceiver, filter)
+            }
+            configReceiverRegistered = true
+        }
+    }
+
     fun dispose() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        widgetListenerReady = false
+        pendingWidgetCommand = null
         activeEnvelopeToken.incrementAndGet()
         nativeAudioEngine.release()
         releaseAudioEffects()
@@ -224,6 +289,10 @@ class VyraNativeBridge(
         if (volumeReceiverRegistered) {
             runCatching { appContext.unregisterReceiver(volumeReceiver) }
             volumeReceiverRegistered = false
+        }
+        if (configReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(configChangeReceiver) }
+            configReceiverRegistered = false
         }
         channel.setMethodCallHandler(null)
         pendingDelete?.let {
@@ -476,6 +545,10 @@ class VyraNativeBridge(
                 result.success(openMediaOutputSwitcher())
             }
 
+            "openBluetoothSettings" -> {
+                result.success(openBluetoothSettings())
+            }
+
             "attachAudioEffects" -> {
                 val sessionId = call.argument<Int>("sessionId") ?: 0
                 result.success(attachAudioEffects(sessionId))
@@ -513,6 +586,13 @@ class VyraNativeBridge(
                 handleImportBackupWithPicker(result)
             }
 
+            "saveImageToGallery" -> {
+                val bytes = call.argument<ByteArray>("bytes")
+                val fileName = call.argument<String>("fileName").orEmpty()
+                    .ifBlank { "VYRA_Soundprint_${System.currentTimeMillis()}.png" }
+                handleSaveImageToGallery(bytes, fileName, result)
+            }
+
             "pickImageFile" -> {
                 val prefix = call.argument<String>("prefix") ?: "custom"
                 handlePickImageFile(prefix, result)
@@ -540,6 +620,20 @@ class VyraNativeBridge(
                 val filePath = call.argument<String>("filePath").orEmpty()
                 val kind = call.argument<String>("kind") ?: "ringtone"
                 result.success(handleSetAsRingtone(contentUri, filePath, kind))
+            }
+
+            "updateHomeWidget" -> {
+                val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                val state = VyraWidgetState.fromMap(args)
+                VyraWidgetUpdater.saveAndUpdateAllAsync(appContext, state)
+                result.success(true)
+            }
+
+            "consumePendingWidgetCommand" -> {
+                widgetListenerReady = true
+                val cmd = pendingWidgetCommand
+                pendingWidgetCommand = null
+                result.success(cmd)
             }
 
             else -> result.notImplemented()
@@ -1221,11 +1315,14 @@ class VyraNativeBridge(
             val top = sampleRegionColor(bmp, 0, bmp.height / 2) ?: return null
             val bottom = sampleRegionColor(bmp, bmp.height / 2, bmp.height) ?: top
             val mid = blendColors(top, Color.BLACK, 0.35f)
+            val topStripH = (bmp.height * 0.14f).toInt().coerceAtLeast(3)
+            val topLum = sampleAverageLuminance(bmp, 0, topStripH)
             val avgLum = (luminance(top) + luminance(bottom) + luminance(mid)) / 3f
             mapOf(
                 "primary" to top,
                 "secondary" to bottom,
                 "tertiary" to mid,
+                "topLuminance" to topLum.toDouble(),
                 "useDarkForeground" to ((avgLum * 0.75f) > 0.56f)
             )
         } catch (_: Throwable) {
@@ -1236,29 +1333,71 @@ class VyraNativeBridge(
     }
 
     private fun sampleRegionColor(bitmap: Bitmap, yStart: Int, yEnd: Int): Int? {
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var weightSum = 0L
+        var rSum = 0.0
+        var gSum = 0.0
+        var bSum = 0.0
+        var weightSum = 0.0
+
+        // Fallback sums in case the artwork is pure monochrome / near-black / near-white.
+        var fbR = 0.0
+        var fbG = 0.0
+        var fbB = 0.0
+        var fbW = 0.0
+
         val hsv = FloatArray(3)
         for (y in yStart.coerceAtLeast(0) until yEnd.coerceAtMost(bitmap.height)) {
             for (x in 0 until bitmap.width) {
                 val pixel = bitmap.getPixel(x, y)
                 if (Color.alpha(pixel) < 128) continue
+                val r = Color.red(pixel)
+                val g = Color.green(pixel)
+                val b = Color.blue(pixel)
+                val lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f
                 Color.colorToHSV(pixel, hsv)
-                val weight = 1L + (hsv[1] * 8f).toLong()
-                rSum += Color.red(pixel) * weight
-                gSum += Color.green(pixel) * weight
-                bSum += Color.blue(pixel) * weight
+                val sat = hsv[1]
+
+                fbR += r
+                fbG += g
+                fbB += b
+                fbW += 1.0
+
+                // Skip near-black & near-white pixels so vibrant highlights dominate
+                // on high-contrast covers (e.g. neon streaks on black or crimson on cream).
+                if (lum < 0.06f || lum > 0.94f) continue
+                val weight = (0.25 + sat * sat * 14.0) * if (lum in 0.14f..0.82f) 1.35 else 0.7
+                rSum += r * weight
+                gSum += g * weight
+                bSum += b * weight
                 weightSum += weight
             }
         }
-        if (weightSum == 0L) return null
+        if (weightSum > 0.0) {
+            return Color.rgb(
+                (rSum / weightSum).toInt().coerceIn(0, 255),
+                (gSum / weightSum).toInt().coerceIn(0, 255),
+                (bSum / weightSum).toInt().coerceIn(0, 255)
+            )
+        }
+        if (fbW == 0.0) return null
         return Color.rgb(
-            (rSum / weightSum).toInt().coerceIn(0, 255),
-            (gSum / weightSum).toInt().coerceIn(0, 255),
-            (bSum / weightSum).toInt().coerceIn(0, 255)
+            (fbR / fbW).toInt().coerceIn(0, 255),
+            (fbG / fbW).toInt().coerceIn(0, 255),
+            (fbB / fbW).toInt().coerceIn(0, 255)
         )
+    }
+
+    private fun sampleAverageLuminance(bitmap: Bitmap, yStart: Int, yEnd: Int): Float {
+        var sum = 0.0
+        var count = 0
+        for (y in yStart.coerceAtLeast(0) until yEnd.coerceAtMost(bitmap.height)) {
+            for (x in 0 until bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                if (Color.alpha(pixel) < 128) continue
+                sum += luminance(pixel)
+                count++
+            }
+        }
+        return if (count > 0) (sum / count).toFloat() else 0.3f
     }
 
     private fun blendColors(c1: Int, c2: Int, ratio: Float): Int {
@@ -2110,12 +2249,37 @@ class VyraNativeBridge(
 
     private fun openMediaOutputSwitcher(): Boolean {
         val candidates = listOf(
+            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").apply {
+                putExtra("extra_package_name", appContext.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
             Intent("com.android.settings.panel.action.MEDIA_OUTPUT").apply {
                 putExtra("com.android.settings.panel.extra.PACKAGE_NAME", appContext.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
-            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").apply {
-                putExtra("extra_package_name", appContext.packageName)
+            Intent(Settings.Panel.ACTION_VOLUME).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Settings.ACTION_SOUND_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (intent in candidates) {
+            val started = runCatching {
+                activity.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        return false
+    }
+
+    private fun openBluetoothSettings(): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
             Intent(Settings.ACTION_SOUND_SETTINGS).apply {
@@ -2293,45 +2457,97 @@ class VyraNativeBridge(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun getAudioOutputDevicesInternal(): List<Map<String, Any?>> {
         val am = audioManager ?: return listOf(
-            mapOf("id" to -1, "name" to "This phone", "type" to "speaker", "isActive" to true)
+            mapOf(
+                "id" to -1,
+                "name" to "Phone Speaker",
+                "type" to "speaker",
+                "isActive" to true,
+                "status" to "Built-in"
+            )
         )
-        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val devices = runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        }.getOrDefault(emptyArray())
+
         val seen = HashSet<String>()
-        val results = ArrayList<Map<String, Any?>>()
-        var hasExternalActive = false
+        val externals = ArrayList<Map<String, Any?>>()
+        var speakerId = -1
+
+        val btA2dpOn = runCatching { am.isBluetoothA2dpOn }.getOrDefault(false)
+        val wiredOn = runCatching { am.isWiredHeadsetOn }.getOrDefault(false)
+        val activeCommId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { am.communicationDevice?.id }.getOrNull()
+        } else null
+
         for (d in devices) {
-            val kind = when (d.type) {
+            val (kind, fallbackName) = when (d.type) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> {
+                    speakerId = d.id
+                    continue
+                }
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth" to "Bluetooth Audio"
                 AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
+                AudioDeviceInfo.TYPE_BLE_SPEAKER -> "earbuds" to "Bluetooth Earbuds"
+                AudioDeviceInfo.TYPE_HEARING_AID -> "hearing_aid" to "Hearing Aid"
                 AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_USB_HEADSET -> "wired"
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "wired" to "Wired Headphones"
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_USB_HEADSET -> "usb" to "USB Audio"
                 else -> continue
             }
-            val label = d.productName?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
-                ?: if (kind == "bluetooth") "Bluetooth audio" else "Wired headphones"
-            val dedupKey = "$kind::$label"
+            val rawName = runCatching { d.productName?.toString()?.trim() }.getOrNull()
+            val label = rawName.takeUnless { it.isNullOrEmpty() } ?: fallbackName
+            // Deduplicate A2DP + SCO pairs for the same Bluetooth device name
+            val dedupKey = "${if (kind == "bluetooth" || kind == "earbuds") "bt" else kind}::${label.lowercase()}"
             if (!seen.add(dedupKey)) continue
-            hasExternalActive = true
-            results.add(
+
+            val isBtKind = kind == "bluetooth" || kind == "earbuds"
+            val isWiredKind = kind == "wired" || kind == "usb"
+            val deviceActive = (activeCommId != null && activeCommId == d.id) ||
+                (isBtKind && btA2dpOn) ||
+                (isWiredKind && wiredOn)
+
+            externals.add(
                 mapOf(
                     "id" to d.id,
                     "name" to label,
                     "type" to kind,
-                    "isActive" to true
+                    "isActive" to deviceActive,
+                    "status" to if (deviceActive) "Connected · Active" else "Connected"
                 )
             )
         }
+
+        // If external devices are connected but Android flags reported none active,
+        // promote the first BT/BLE/wired device as the active media route.
+        val hasActiveExternal = externals.any { it["isActive"] == true }
+        val normalizedExternals = if (externals.isNotEmpty() && !hasActiveExternal) {
+            externals.mapIndexed { idx, entry ->
+                if (idx == 0) {
+                    entry.toMutableMap().apply {
+                        this["isActive"] = true
+                        this["status"] = "Connected · Active"
+                    }
+                } else entry
+            }
+        } else {
+            externals
+        }
+
+        val results = ArrayList<Map<String, Any?>>(normalizedExternals.size + 1)
+        results.addAll(normalizedExternals)
+        val speakerActive = normalizedExternals.none { it["isActive"] == true }
         results.add(
             mapOf(
-                "id" to -1,
-                "name" to "This phone",
+                "id" to speakerId,
+                "name" to "Phone Speaker",
                 "type" to "speaker",
-                "isActive" to !hasExternalActive
+                "isActive" to speakerActive,
+                "status" to if (speakerActive) "Built-in · Active" else "Built-in"
             )
         )
         return results
@@ -2649,8 +2865,96 @@ class VyraNativeBridge(
         }
     }
 
+    private fun handleSaveImageToGallery(
+        bytes: ByteArray?,
+        fileName: String,
+        result: MethodChannel.Result
+    ) {
+        if (bytes == null || bytes.isEmpty()) {
+            result.success(mapOf("status" to "error", "message" to "Image data is empty."))
+            return
+        }
+        val safeName = fileName.replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .let { if (it.endsWith(".png", ignoreCase = true)) it else "$it.png" }
+
+        scope.launch(Dispatchers.IO) {
+            val outcome = runCatching {
+                val resolver = appContext.contentResolver
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(
+                            MediaStore.Images.Media.RELATIVE_PATH,
+                            "${Environment.DIRECTORY_PICTURES}/VYRA"
+                        )
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values
+                    ) ?: error("MediaStore failed to allocate image URI.")
+                    try {
+                        val stream = resolver.openOutputStream(uri)
+                            ?: error("Unable to open gallery output stream.")
+                        stream.use { out ->
+                            out.write(bytes)
+                            out.flush()
+                        }
+                        val publish = ContentValues().apply {
+                            put(MediaStore.Images.Media.IS_PENDING, 0)
+                        }
+                        resolver.update(uri, publish, null, null)
+                        mapOf(
+                            "status" to "saved",
+                            "path" to "Pictures/VYRA/$safeName"
+                        )
+                    } catch (err: Throwable) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw err
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val baseDir = Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_PICTURES
+                    )
+                    val targetDir = File(baseDir, "VYRA")
+                    if (!targetDir.exists() && !targetDir.mkdirs()) {
+                        error("Unable to create Pictures/VYRA folder.")
+                    }
+                    val outFile = File(targetDir, safeName)
+                    FileOutputStream(outFile).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                    MediaScannerConnection.scanFile(
+                        appContext,
+                        arrayOf(outFile.absolutePath),
+                        arrayOf("image/png"),
+                        null
+                    )
+                    mapOf(
+                        "status" to "saved",
+                        "path" to "Pictures/VYRA/$safeName"
+                    )
+                }
+            }.getOrElse { err ->
+                mapOf(
+                    "status" to "error",
+                    "message" to (err.message ?: "Failed to save image to Pictures/VYRA.")
+                )
+            }
+            withContext(Dispatchers.Main) {
+                result.success(outcome)
+            }
+        }
+    }
+
     companion object {
         const val CHANNEL_NAME = "com.vyra.music/native"
+        @Volatile
+        var activeInstance: VyraNativeBridge? = null
+            private set
         private const val REQUEST_CODE_DELETE_SONG = 4109
         private const val REQUEST_CODE_PICK_BACKUP = 4110
         private const val REQUEST_CODE_PICK_IMAGE = 4111

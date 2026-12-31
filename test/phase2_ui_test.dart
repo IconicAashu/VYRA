@@ -28,7 +28,7 @@ class _FakeLibraryNotifier extends LibraryNotifier {
 
 void main() {
   group('VyraFloatingNavDock', () {
-    testWidgets('renders strictly icon-only (zero Text labels) and responds to tap & scrub', (tester) async {
+    testWidgets('renders 4 Apple iOS labeled tabs with red active highlight and responds to tap & scrub', (tester) async {
       var selected = 0;
       final haptics = <String>[];
 
@@ -55,13 +55,23 @@ void main() {
         ),
       );
 
-      // Strictly zero text labels inside the dock & EXACTLY 4 custom rounded icons
-      expect(find.byType(Text), findsNothing);
+      // 4 restored custom rounded icons (icon-only — zero visible text labels!)
       expect(find.byType(VyraNavIcon), findsNWidgets(4));
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
       expect(find.bySemanticsLabel('Home'), findsOneWidget);
       expect(find.bySemanticsLabel('Songs'), findsOneWidget);
       expect(find.bySemanticsLabel('Library'), findsOneWidget);
       expect(find.bySemanticsLabel('Search'), findsOneWidget);
+      expect(
+        tester.widget<VyraNavIcon>(find.byType(VyraNavIcon).first).color,
+        const Color(0xFFFF453A),
+      );
 
       // Tap Search (index 3)
       await tester.tap(find.bySemanticsLabel('Search'));

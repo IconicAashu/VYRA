@@ -20,6 +20,8 @@ enum VyraArtworkStyle { rounded, immersive }
 
 enum VyraPlayerUiStyle { classic, immersive }
 
+enum ImmersiveThemeMode { matchApp, light, dark }
+
 enum VyraAppIconOption {
   red('default', 'VYRA Red', 'Official crimson glass default icon'),
   white('alt1', 'VYRA White', 'Minimal white glass note variant');
@@ -108,12 +110,14 @@ class ArtworkPalette {
     required this.secondaryArgb,
     required this.tertiaryArgb,
     required this.useDarkForeground,
+    this.topLuminance,
   });
 
   final int primaryArgb;
   final int secondaryArgb;
   final int tertiaryArgb;
   final bool useDarkForeground;
+  final double? topLuminance;
 }
 
 @immutable

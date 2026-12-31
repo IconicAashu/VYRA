@@ -155,7 +155,7 @@ void main() {
       // Finish splash remount + 600ms calm settle delay
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pump(const Duration(milliseconds: 1900));
       await tester.pump(const Duration(milliseconds: 680));
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -259,7 +259,7 @@ void main() {
       await _pumpRealRootWithSplash(tester, repo: repo);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pump(const Duration(milliseconds: 1900));
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Happy New Year 2027'), findsNothing);
 

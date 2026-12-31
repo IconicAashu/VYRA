@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -210,16 +209,16 @@ class _VyraWelcomeScreenState extends ConsumerState<VyraWelcomeScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF0A0A0D) : const Color(0xFFFFFFFF);
-    final surface = isDark ? const Color(0xFF16161C) : const Color(0xFFF3F3F7);
+    final bg = isDark ? const Color(0xFF000000) : const Color(0xFFF6F6F8);
+    final surface = isDark ? const Color(0xFF0B0B0E) : const Color(0xFFFFFFFF);
     final border = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
-    final fg = isDark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.black.withValues(alpha: 0.04);
+    final fg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
     final secondary =
-        isDark ? const Color(0xFFA8A8B3) : const Color(0xFF555562);
-    final primaryBg = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF111114);
-    final primaryFg = isDark ? const Color(0xFF0E0E12) : const Color(0xFFFFFFFF);
+        isDark ? const Color(0xFF8F8F9B) : const Color(0xFF6E6E78);
+    final primaryBg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final primaryFg = isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
     final pad = MediaQuery.paddingOf(context);
 
     return Scaffold(
@@ -478,7 +477,6 @@ class _WelcomeHeroPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final logoColor = isDark ? Colors.white : const Color(0xFF0E0E12);
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
@@ -488,35 +486,45 @@ class _WelcomeHeroPage extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Clean transparent logo on a soft neutral halo
-              Container(
-                width: 132,
-                height: 132,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: surface,
-                  border: Border.all(color: border, width: 1.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.05),
-                      blurRadius: 34,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
-                ),
-                child: ColorFiltered(
-                  colorFilter: ColorFilter.mode(logoColor, BlendMode.srcIn),
-                  child: Image.asset(
-                    'assets/images/vyra_splash_logo.png',
-                    width: 72,
-                    height: 72,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => SizedBox.square(
-                      dimension: 68,
-                      child: CustomPaint(
-                        painter: _WelcomeNoteFallbackPainter(color: logoColor),
-                      ),
+              // Crisp Noir Hi-Fi razor-line shutter mark
+              SizedBox(
+                width: 210,
+                height: 112,
+                child: CustomPaint(
+                  painter: _WelcomeShutterMarkPainter(
+                    lineColor: fg,
+                    accentColor: isDark
+                        ? const Color(0xFFFF453A)
+                        : const Color(0xFFE11D48),
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'VYRA',
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 7.4,
+                            height: 1.0,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'HI-FI OFFLINE',
+                          style: TextStyle(
+                            color: secondary,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2.2,
+                            height: 1.0,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -681,8 +689,8 @@ class _WelcomeStylePage extends StatelessWidget {
                 width: double.infinity,
                 decoration: BoxDecoration(
                   color: surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: border, width: 0.9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: border, width: 1.0),
                 ),
                 child: Column(
                   children: [
@@ -745,8 +753,8 @@ class _WelcomeStylePage extends StatelessWidget {
                   Expanded(
                     child: _StyleOptionCard(
                       key: const ValueKey('welcome_style_classic'),
-                      title: 'Classic',
-                      subtitle: 'Framed cover & waveform',
+                      title: 'Minimal',
+                      subtitle: 'Pure matte cover focus',
                       selected: selectedStyle == VyraPlayerUiStyle.classic,
                       isImmersive: false,
                       surface: surface,
@@ -761,8 +769,8 @@ class _WelcomeStylePage extends StatelessWidget {
                   Expanded(
                     child: _StyleOptionCard(
                       key: const ValueKey('welcome_style_immersive'),
-                      title: 'Immersive',
-                      subtitle: 'Full-bleed artwork canvas',
+                      title: 'Ambient',
+                      subtitle: 'Subtle tinted upper wash',
                       selected: selectedStyle == VyraPlayerUiStyle.immersive,
                       isImmersive: true,
                       surface: surface,
@@ -893,10 +901,10 @@ class _StyleOptionCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: selected ? activeBorder : border,
-            width: selected ? 1.7 : 0.9,
+            width: selected ? 1.5 : 1.0,
           ),
         ),
         child: Column(
@@ -1317,71 +1325,48 @@ class _PermissionSetupCard extends StatelessWidget {
   }
 }
 
-/// Clean tilted double eighth-note fallback painter matching VYRA splash branding.
-class _WelcomeNoteFallbackPainter extends CustomPainter {
-  const _WelcomeNoteFallbackPainter({required this.color});
+/// Razor-thin monolith shutter bracket painter for Welcome hero.
+class _WelcomeShutterMarkPainter extends CustomPainter {
+  const _WelcomeShutterMarkPainter({
+    required this.lineColor,
+    required this.accentColor,
+  });
 
-  final Color color;
+  final Color lineColor;
+  final Color accentColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width / 100.0;
     final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
+      ..color = lineColor.withValues(alpha: 0.72)
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.square
+      ..style = PaintingStyle.stroke;
 
-    canvas.save();
-    canvas.scale(s);
-
-    // Left notehead
-    canvas.save();
-    canvas.translate(27, 74);
-    canvas.rotate(-math.pi / 9);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 24, height: 17),
-      paint,
+    const len = 12.0;
+    final w = size.width;
+    final h = size.height;
+    // Left vertical bracket
+    canvas.drawLine(const Offset(0, 12), Offset(0, h - 12), paint);
+    canvas.drawLine(const Offset(0, 12), const Offset(len, 12), paint);
+    canvas.drawLine(Offset(0, h - 12), Offset(len, h - 12), paint);
+    // Right vertical bracket
+    canvas.drawLine(Offset(w, 12), Offset(w, h - 12), paint);
+    canvas.drawLine(Offset(w, 12), Offset(w - len, 12), paint);
+    canvas.drawLine(Offset(w, h - 12), Offset(w - len, h - 12), paint);
+    // Minimal red accent bar below center
+    canvas.drawLine(
+      Offset(w / 2 - 14, h - 12),
+      Offset(w / 2 + 14, h - 12),
+      Paint()
+        ..color = accentColor
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.square,
     );
-    canvas.restore();
-
-    // Right notehead
-    canvas.save();
-    canvas.translate(71, 65);
-    canvas.rotate(-math.pi / 9);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 24, height: 17),
-      paint,
-    );
-    canvas.restore();
-
-    // Stems + thick tilted beam
-    final stemPath = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(34, 23, 8.5, 50),
-          const Radius.circular(4),
-        ),
-      )
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(78, 14, 8.5, 50),
-          const Radius.circular(4),
-        ),
-      );
-    canvas.drawPath(stemPath, paint);
-
-    final beam = Path()
-      ..moveTo(34, 24)
-      ..lineTo(86.5, 13)
-      ..lineTo(86.5, 29)
-      ..lineTo(34, 40)
-      ..close();
-    canvas.drawPath(beam, paint);
-
-    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _WelcomeNoteFallbackPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(covariant _WelcomeShutterMarkPainter oldDelegate) =>
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.accentColor != accentColor;
 }

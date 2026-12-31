@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="160dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+    <!-- Outer frosted card -->
+    <path
+        android:fillColor="@color/vyra_widget_preview_card"
+        android:strokeColor="@color/vyra_widget_preview_rim"
+        android:strokeWidth="1.2"
+        android:pathData="M24,2 L136,2 Q158,2 158,24 L158,136 Q158,158 136,158 L24,158 Q2,158 2,136 L2,24 Q2,2 24,2 Z" />
+    <!-- Subtle warm blush tint wash -->
+    <path
+        android:fillColor="#28FF3B30"
+        android:pathData="M24,2 L136,2 Q158,2 158,24 L158,86 L2,102 L2,24 Q2,2 24,2 Z" />
+    <!-- Rounded album cover -->
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M26,14 L74,14 Q86,14 86,26 L86,74 Q86,86 74,86 L26,86 Q14,86 14,74 L14,26 Q14,14 26,14 Z" />
+    <!-- Apple red live dot -->
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M140,18 A4,4 0 1,0 140,26 A4,4 0 1,0 140,18 Z" />
+    <!-- Clean skeleton title + artist bars (no fake song names) -->
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M17,108 L86,108 Q89,108 89,111 Q89,114 86,114 L17,114 Q14,114 14,111 Q14,108 17,108 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_subtitle"
+        android:pathData="M17,121 L60,121 Q63,121 63,123.5 Q63,126 60,126 L17,126 Q14,126 14,123.5 Q14,121 17,121 Z" />
+    <!-- Circular Apple-Red Play button -->
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M127,99 A19,19 0 1,0 127,137 A19,19 0 1,0 127,99 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M122.5,110.5 L134.5,118 L122.5,125.5 Z" />
+    <!-- Hairline progress -->
+    <path
+        android:fillColor="@color/vyra_widget_progress_track"
+        android:pathData="M16,144 L144,144 Q146,144 146,145.5 Q146,147 144,147 L16,147 Q14,147 14,145.5 Q14,144 16,144 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M16,144 L86,144 Q87.5,144 87.5,145.5 Q87.5,147 86,147 L16,147 Q14,147 14,145.5 Q14,144 16,144 Z" />
+</vector>

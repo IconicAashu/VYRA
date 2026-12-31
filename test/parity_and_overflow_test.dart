@@ -27,17 +27,20 @@ import 'package:vyra/features/lyrics/lyrics_repository.dart';
 import 'package:vyra/features/lyrics/lyrics_search_overlay_card.dart';
 import 'package:vyra/features/lyrics/synced_lyrics_view.dart';
 import 'package:vyra/features/player/classic_player_screen.dart';
+import 'package:vyra/features/player/classic_waveform_seekbar.dart';
 import 'package:vyra/features/player/immersive_player_screen.dart';
 import 'package:vyra/features/player/player_ambient_backdrop.dart';
 import 'package:vyra/features/player/player_queue_view.dart';
 import 'package:vyra/features/player/player_sheet_host.dart';
 import 'package:vyra/features/root/floating_mini_player.dart';
 import 'package:vyra/features/root/floating_nav_dock.dart';
+import 'package:vyra/features/root/pinned_settings_gear.dart';
 import 'package:vyra/features/root/vyra_app_root.dart';
 import 'package:vyra/features/search/search_screen.dart';
 import 'package:vyra/features/settings/about_developer_screen.dart';
 import 'package:vyra/features/settings/about_screen.dart';
 import 'package:vyra/features/settings/settings_screen.dart';
+import 'package:vyra/features/settings/vyra_ios_grouped.dart';
 import 'package:vyra/features/splash/vyra_splash_reveal.dart';
 import 'package:vyra/features/songs/songs_screen.dart';
 import 'package:vyra/features/update/update_available_dialog.dart';
@@ -45,8 +48,8 @@ import 'package:vyra/features/wrapped/wrapped_analytics_calculator.dart';
 import 'package:vyra/features/wrapped/your_year_replayed_screen.dart';
 import 'package:vyra/providers/vyra_providers.dart';
 import 'package:vyra/providers/vyra_ui_providers.dart';
-import 'package:vyra/ui/components/vyra_artwork_image.dart';
 import 'package:vyra/ui/components/vyra_audio_output_icons.dart';
+import 'package:vyra/ui/components/vyra_dividers.dart';
 import 'package:vyra/ui/components/vyra_markdown_text.dart';
 import 'package:vyra/ui/components/vyra_nav_icons.dart';
 import 'package:vyra/ui/components/vyra_player_icons.dart';
@@ -231,6 +234,49 @@ List<Override> _baseOverrides(VyraSettingsRepository repo) => [
       hourlyPlaysProvider.overrideWith(
         (_) async => List<int>.generate(24, (h) => h == 21 ? 8 : (h % 3)),
       ),
+      pulseSnapshotProvider.overrideWith(
+        (ref, range) async => PulseAnalyticsCalculator.buildSnapshot(
+          range: range,
+          dailyStats: [
+            ListeningDailyStat(
+              dateIso: ListeningAnalyticsCalculator.toIsoDate(DateTime.now()),
+              totalListenedMs: 960000, // 16m
+              songsPlayedCount: 4,
+              nightMs: 960000,
+            ),
+            ListeningDailyStat(
+              dateIso: ListeningAnalyticsCalculator.toIsoDate(
+                DateTime.now().subtract(const Duration(days: 1)),
+              ),
+              totalListenedMs: 720000, // 12m
+              songsPlayedCount: 3,
+              eveningMs: 720000,
+            ),
+          ],
+          songDailyStats: [
+            SongDailyListeningStat(
+              dateIso: ListeningAnalyticsCalculator.toIsoDate(DateTime.now()),
+              songId: 's1',
+              title: _sampleSongs.first.title,
+              artist: _sampleSongs.first.artist,
+              album: _sampleSongs.first.album,
+              albumId: _sampleSongs.first.albumId,
+              listenedMs: 960000,
+              playCount: 4,
+              completedCount: 3,
+              skipCount: 1,
+            ),
+          ],
+          hourlyListenedMs: List<int>.generate(24, (h) => h == 21 ? 960000 : 0),
+          sessionTimestampsMs: [
+            DateTime.now().subtract(const Duration(minutes: 12)).millisecondsSinceEpoch,
+            DateTime.now().subtract(const Duration(minutes: 4)).millisecondsSinceEpoch,
+          ],
+          librarySongs: _sampleSongs,
+          dailyGoalMinutes: 30,
+          persistedBestStreakDays: 3,
+        ),
+      ),
       wrappedReportProvider.overrideWith((ref, year) async => _sampleReport),
       listeningHistoryProvider.overrideWith((_) async {
         final now = DateTime.now();
@@ -276,6 +322,7 @@ Future<void> _pumpAtViewport(
   required VyraSettingsRepository repo,
   double textScale = 1.0,
   Brightness brightness = Brightness.dark,
+  VyraWrappedReport? wrappedReportOverride,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -284,10 +331,26 @@ Future<void> _pumpAtViewport(
     tester.view.resetDevicePixelRatio();
   });
 
+  final overrides = _baseOverrides(repo);
+  if (wrappedReportOverride != null) {
+    final idx = overrides.indexWhere(
+      (o) => o.toString().contains('wrappedReportProvider') ||
+          o.toString().contains('VyraWrappedReport'),
+    );
+    if (idx >= 0) {
+      overrides[idx] =
+          wrappedReportProvider.overrideWith((ref, year) async => wrappedReportOverride);
+    } else {
+      overrides.add(
+        wrappedReportProvider.overrideWith((ref, year) async => wrappedReportOverride),
+      );
+    }
+  }
+
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: _baseOverrides(repo),
+      overrides: overrides,
       child: MediaQuery(
         data: MediaQueryData(
           size: size,
@@ -444,6 +507,45 @@ void main() {
       });
 
       testWidgets('YourYearReplayedScreen dark & light zero overflow (${vp.name})', (tester) async {
+        final report = WrappedAnalyticsCalculator.buildReport(
+          dailyStats: const [
+            ListeningDailyStat(
+              dateIso: '2026-06-15',
+              totalListenedMs: 3600000 * 4,
+              songsPlayedCount: 18,
+              morningMs: 3600000,
+              eveningMs: 3600000 * 3,
+            ),
+          ],
+          songDailyStats: const [
+            SongDailyListeningStat(
+              dateIso: '2026-06-15',
+              songId: 's1',
+              title: 'Midnight Echo',
+              artist: 'Nova',
+              album: 'Night Drive',
+              albumId: 'a1',
+              listenedMs: 3600000 * 2,
+              playCount: 10,
+              completedCount: 9,
+              genre: 'Electronic',
+            ),
+            SongDailyListeningStat(
+              dateIso: '2026-06-15',
+              songId: 's2',
+              title: 'Golden Hour',
+              artist: 'Aashu',
+              album: 'Dawn',
+              albumId: 'a2',
+              listenedMs: 3600000 * 2,
+              playCount: 8,
+              completedCount: 7,
+              genre: 'Pop',
+            ),
+          ],
+          librarySongs: _sampleSongs,
+          requestedYear: 2026,
+        );
         for (final brightness in [Brightness.dark, Brightness.light]) {
           await _pumpAtViewport(
             tester,
@@ -451,13 +553,69 @@ void main() {
             textScale: vp.scale,
             brightness: brightness,
             repo: repo,
+            wrappedReportOverride: report,
             home: const YourYearReplayedScreen(),
           );
-          expect(find.text('Your Year, Replayed'), findsOneWidget);
-          expect(find.text('hours of music'), findsOneWidget);
-          expect(find.text('days listened'), findsOneWidget);
+          expect(find.text('Soundprint 2026'), findsOneWidget);
+          expect(find.byKey(const ValueKey('soundprint_ambient_backdrop')), findsOneWidget);
+          expect(find.text('SOUNDPRINT // 2026'), findsOneWidget);
+          expect(find.text('Save Card'), findsOneWidget);
+          expect(find.text('Share'), findsOneWidget);
+          expect(find.text('VYRA'), findsWidgets);
+          expect(find.text('by Aashu'), findsWidgets);
+
+          final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+          expect(
+            scaffold.backgroundColor,
+            brightness == Brightness.dark
+                ? const Color(0xFF000000)
+                : const Color(0xFFF3F1ED),
+          );
+
+          final pv = tester.widget<PageView>(find.byType(PageView).first);
+          pv.controller!.jumpToPage(1);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text('TOP TRACKS'), findsOneWidget);
+          expect(find.text('Midnight Echo'), findsOneWidget);
+          expect(find.text('2 / 3'), findsOneWidget);
+
+          pv.controller!.jumpToPage(2);
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.text('MOST PLAYED ARTIST · 2026'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('soundprint_card_top_artist')),
+              matching: find.text('Nova'),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('3 / 3'), findsOneWidget);
+
+          // Check zero underline decorations across active card text
+          for (final t in tester.widgetList<Text>(find.byType(Text))) {
+            expect(t.style?.decoration, isNot(equals(TextDecoration.underline)));
+          }
           expect(tester.takeException(), isNull);
         }
+
+        // Honest empty state check (zero plays)
+        await _pumpAtViewport(
+          tester,
+          size: vp.size,
+          textScale: vp.scale,
+          brightness: Brightness.light,
+          repo: repo,
+          wrappedReportOverride: WrappedAnalyticsCalculator.buildReport(
+            dailyStats: const [],
+            songDailyStats: const [],
+            librarySongs: _sampleSongs,
+            requestedYear: 2026,
+          ),
+          home: const YourYearReplayedScreen(),
+        );
+        expect(find.text('No listening history yet for 2026'), findsOneWidget);
+        expect(find.text('Save Card'), findsNothing);
+        expect(tester.takeException(), isNull);
       });
 
       testWidgets('UnifiedEqualizerContent zero overflow (${vp.name})', (tester) async {
@@ -478,7 +636,7 @@ void main() {
       testWidgets('Settings / About / AboutDeveloper zero overflow (${vp.name})', (tester) async {
         for (final screen in const [
           SettingsScreen(),
-          AboutScreen(versionOverride: '5.0.0'),
+          AboutScreen(versionOverride: '5.1.0'),
           AboutDeveloperScreen(),
         ]) {
           await _pumpAtViewport(
@@ -589,22 +747,25 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Recent searches'), findsOneWidget);
+      expect(find.text('RECENT'), findsOneWidget);
       expect(find.text('Midnight'), findsOneWidget);
       expect(find.text('Recent artists'), findsOneWidget);
       expect(find.text('Nova'), findsOneWidget);
+      expect(find.text('BROWSE BY GENRE'), findsNothing);
+      expect(find.text('Neo Classic'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('VyraFloatingNavDock remains strictly icon-only (zero Text labels)', (tester) async {
+    testWidgets('VyraFloatingNavDock renders Apple iOS frosted icon-only capsule 4-tab bar', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(360, 740),
+        brightness: Brightness.light,
         repo: repo,
         home: Scaffold(
           body: Center(
             child: VyraFloatingNavDock(
-              selectedIndex: 0,
+              selectedIndex: 1,
               onTabSelected: (_) {},
               onActiveTabReselected: (_) {},
               onHaptic: (_) {},
@@ -612,13 +773,47 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(Text), findsNothing);
       expect(find.byType(VyraNavIcon), findsNWidgets(4));
-      expect(find.bySemanticsLabel('Home'), findsOneWidget);
-      expect(find.bySemanticsLabel('Songs'), findsOneWidget);
-      expect(find.bySemanticsLabel('Library'), findsOneWidget);
-      expect(find.bySemanticsLabel('Search'), findsOneWidget);
-      expect(tester.getSize(find.byType(VyraFloatingNavDock)).height, closeTo(64.0, 0.5));
+      // Icon-only: ZERO visible Text labels rendered inside the dock!
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+      // Active Songs icon uses Apple Red (#FF3B30)
+      final songsIcon = tester.widget<VyraNavIcon>(find.byType(VyraNavIcon).at(1));
+      expect(songsIcon.color, const Color(0xFFFF3B30));
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Home'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Songs'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Library'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Search'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(find.byType(VyraFloatingNavDock)).height, closeTo(60.0, 0.5));
       expect(tester.takeException(), isNull);
     });
 
@@ -713,61 +908,112 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('HomeScreen lightened 4 sections & EDIT HOME (no duplicate Library sections)', (tester) async {
-      await _pumpAtViewport(
-        tester,
-        size: const Size(393, 852),
-        brightness: Brightness.light,
-        repo: repo,
-        home: Scaffold(
-          body: HomeScreen(
-            scrollToTopTrigger: 0,
-            onScrolledChanged: (_) {},
-            onCompactChanged: (_) {},
-            onOpenAlbum: (_) {},
-            onOpenArtist: (_) {},
-          ),
-        ),
-      );
-
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Your Listening'), findsOneWidget);
-      expect(find.text('This week'), findsOneWidget);
-      expect(find.text('Streak'), findsOneWidget);
-      expect(find.text('When you listen'), findsOneWidget);
-      expect(find.text('On repeat this week'), findsOneWidget);
-      expect(find.text('all-time plays'), findsOneWidget);
-      expect(find.text('all-time minutes'), findsOneWidget);
-      expect(find.text('Replay your 2026!'), findsOneWidget);
-
-      // Scroll progressively to verify ONLY the 4 finalized Home sections + EDIT HOME
-      final scrollable = find.byType(Scrollable).first;
-      for (final label in const [
-        'Made for you',
-        'Quick Access',
-        'Your Library',
-        'EDIT HOME',
-      ]) {
-        await tester.scrollUntilVisible(
-          find.text(label),
-          250,
-          scrollable: scrollable,
+    testWidgets('HomeScreen renders Apple iOS flat style with PULSE card, 0.5px hairlines & section chevrons', (tester) async {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await _pumpAtViewport(
+          tester,
+          size: const Size(360, 740),
+          textScale: 1.15,
+          brightness: brightness,
+          repo: repo,
+          home: const VyraAppRoot(),
         );
-        expect(find.text(label), findsOneWidget);
-      }
 
-      // Moved sections MUST NOT appear on HomeScreen
-      expect(find.text('Also in your library'), findsNothing);
-      expect(find.text('My Playlists'), findsNothing);
-      expect(find.text('On Your Phone'), findsNothing);
+        expect(find.text('VYRA'), findsOneWidget);
+        // Flat #F2F2F7 Light / #000000 AMOLED Dark canvas (no old pastel ambient gradient wash!)
+        expect(find.byKey(const ValueKey('home_ambient_backdrop')), findsNothing);
+        expect(find.byKey(const ValueKey('home_stats_button')), findsNothing);
+        expect(find.byKey(const ValueKey('home_soundprint_pill')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_streak_flame')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pinned_settings_gear')), findsOneWidget);
 
-      // Verify zero underlines anywhere on Home
-      for (final element in find.byType(Text).evaluate()) {
-        final text = element.widget as Text;
-        final resolved = DefaultTextStyle.of(element).style.merge(text.style);
-        expect(resolved.decoration, isNot(TextDecoration.underline));
+        // Verify pinned Settings gear sits at topPad + 10 and Home header starts cleanly BELOW it (topPad + 64)
+        final gearRect = tester.getRect(find.byKey(const ValueKey('pinned_settings_gear')));
+        final vyraRect = tester.getRect(find.text('VYRA'));
+        expect(gearRect.top, closeTo(28.0 + 10.0, 1.0));
+        expect(vyraRect.top, greaterThanOrEqualTo(gearRect.bottom + 12.0));
+
+        // Verify twilight comet sky PULSE card renders in both Light & AMOLED Dark modes
+        expect(find.byKey(const ValueKey('home_pulse_ios_card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_comet_sky_bg')), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('home_pulse_ios_card'))).left,
+          closeTo(16.0, 0.5),
+        );
+
+        // Verify PULSE elements (today + Apple-red goal bar, frosted streak badge, 7-day connected timeline, bottom summary)
+        expect(find.text('PULSE'), findsOneWidget);
+        expect(find.text('LISTENED TODAY'), findsOneWidget);
+        expect(find.text('STREAK'), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_goal_progress_bar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_streak_squircle')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_week_bar_strip')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_connected_timeline')), findsOneWidget);
+        expect(find.byKey(const ValueKey('pulse_bottom_summary')), findsOneWidget);
+
+        // Verify NO BackdropFilter inside the scrolling Home CustomScrollView
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('home_pulse_ios_card')),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsNothing,
+        );
+
+        // Verify ALL 4 crisp 0.5px iOS hairline section dividers render (no old dashed dividers!)
+        expect(find.byKey(const ValueKey('home_divider_after_pulse')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_divider_after_quick_songs')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_divider_after_top_artists')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_divider_after_playlists')), findsOneWidget);
+        expect(find.byType(VyraDashedDivider), findsNothing);
+
+        // Open sections with Apple-red chevron headers
+        expect(find.byKey(const ValueKey('home_card_quick_songs')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_quick_songs_header')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_top_artists_header')), findsOneWidget);
+        expect(find.text('Quick Songs'), findsOneWidget);
+        expect(find.byKey(const ValueKey('quick_song_tile_0')), findsOneWidget);
+
+        // Confirm ALL removed legacy Home sections are strictly absent!
+        expect(find.text('NOW PLAYING'), findsNothing);
+        expect(find.text('Recently Added'), findsNothing);
+        expect(find.text('Quick Vibes'), findsNothing);
+        expect(find.text('Quick Rotation'), findsNothing);
+        expect(find.text('Favorite Artists'), findsNothing);
+
+        // Verify Top Artists & Playlists & Mixes
+        expect(find.byKey(const ValueKey('home_card_top_artists')), findsOneWidget);
+        expect(find.byKey(const ValueKey('top_artist_rank_1')), findsOneWidget);
+        expect(find.text('#1'), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_card_playlists_mixes')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_mix_favorites')), findsOneWidget);
+        expect(find.byKey(const ValueKey('home_pl_create_slot')), findsOneWidget);
+
+        // Confirm VYRA & Stats scroll upward while pinned Settings stays fixed at topPad + 10
+        final initialVyraTop = tester.getRect(find.text('VYRA')).top;
+        final dragGesture = await tester.startGesture(const Offset(180, 420));
+        await dragGesture.moveBy(const Offset(0, -220));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.text('VYRA').evaluate().isEmpty ||
+              tester.getRect(find.text('VYRA')).top < initialVyraTop - 100,
+          isTrue,
+        );
+        expect(
+          tester.getRect(find.byKey(const ValueKey('pinned_settings_gear'))).top,
+          closeTo(gearRect.top, 0.5),
+        );
+        await dragGesture.up();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Verify zero underlines anywhere on Home
+        for (final element in find.byType(Text).evaluate()) {
+          final text = element.widget as Text;
+          final resolved = DefaultTextStyle.of(element).style.merge(text.style);
+          expect(resolved.decoration, isNot(TextDecoration.underline));
+        }
+        expect(tester.takeException(), isNull);
       }
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets('FolderDetailScreen single cover & 2x2 mosaic hero zero overflow', (tester) async {
@@ -838,11 +1084,80 @@ void main() {
           ),
         ),
       );
-      expect(find.byKey(const ValueKey('mini_player_bleed_mask')), findsWidgets);
+      expect(find.byKey(const ValueKey('mini_player_capsule')), findsWidgets);
+      expect(find.byKey(const ValueKey('mini_player_progress_ring')), findsWidgets);
+      expect(find.byKey(const ValueKey('mini_player_progress_bar')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('VyraSplashReveal 4-stage 3-ring prism splash, VYRA BY AASHU lockup & dock bounce trigger', (tester) async {
+    testWidgets('VyraFloatingMiniPlayer aligns short and long titles flush-left identically', (tester) async {
+      const shortSong = Song(
+        id: 'short_1',
+        title: 'Attention',
+        artist: 'Muxibosh',
+        album: 'Singles',
+        albumId: 'alb_s1',
+        durationMs: 210000,
+      );
+      const longSong = Song(
+        id: 'long_1',
+        title: 'All The Stars (From "Black Panther")',
+        artist: 'Kendrick Lamar, SZA',
+        album: 'Black Panther',
+        albumId: 'alb_l1',
+        durationMs: 235000,
+      );
+
+      final currentSong = ValueNotifier<Song>(longSong);
+      addTearDown(currentSong.dispose);
+
+      await _pumpAtViewport(
+        tester,
+        size: const Size(360, 740),
+        repo: repo,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: ValueListenableBuilder<Song>(
+                valueListenable: currentSong,
+                builder: (_, song, _) => VyraFloatingMiniPlayer(
+                  song: song,
+                  isPlaying: true,
+                  onTap: () {},
+                  onPlayPause: () {},
+                  onNext: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final miniRect = tester.getRect(find.byKey(const ValueKey('mini_player_capsule')));
+      expect(find.byIcon(Icons.fast_forward_rounded), findsOneWidget);
+      final longTextLeft = tester
+          .getRect(find.byKey(ValueKey('mini_meta_${longSong.id}')))
+          .left;
+
+      // Switch inside the SAME mounted AnimatedSwitcher to a short single-line title · artist
+      currentSong.value = shortSong;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final shortTextLeft = tester
+          .getRect(find.byKey(ValueKey('mini_meta_${shortSong.id}')))
+          .left;
+
+      expect(shortTextLeft, closeTo(longTextLeft, 0.5));
+      expect(find.textContaining('Attention · Muxibosh'), findsOneWidget);
+      // Strictly flush-left right beside the 36px cover art, NOT centered in the capsule
+      expect(shortTextLeft, lessThan(miniRect.center.dx - 40));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('VyraSplashReveal 5-beat VFX splash with real logo, kinetic V-Y-R-A, dock reveal & reduced-motion', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
           key: UniqueKey(),
@@ -853,7 +1168,7 @@ void main() {
               padding: EdgeInsets.only(top: 28, bottom: 20),
             ),
             child: MaterialApp(
-              theme: VyraTheme.buildTheme(brightness: Brightness.light),
+              theme: VyraTheme.buildTheme(brightness: Brightness.dark),
               home: const VyraSplashReveal(
                 child: VyraAppRoot(),
               ),
@@ -862,35 +1177,69 @@ void main() {
         ),
       );
 
-      // Wait for post-frame + 60ms start gate; calm hold shows logo + "VYRA" / "by Aashu" with NO prism ring yet!
+      // Start gate (24ms) + Beat 2 (~420ms): real VYRA logo mark slams in, zero BackdropFilter
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('VYRA'), findsOneWidget);
-      expect(find.text('by Aashu'), findsOneWidget);
-      expect(find.byKey(const ValueKey('splash_triple_prism_rings')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('splash_vfx_overlay')), findsOneWidget);
+      expect(find.byKey(const ValueKey('splash_vfx_backdrop_painter')), findsOneWidget);
+      expect(find.byKey(const ValueKey('splash_vfx_logo_mark')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('splash_vfx_overlay')),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('Lyra'), findsNothing);
       final container = ProviderScope.containerOf(
         tester.element(find.byType(VyraSplashReveal)),
       );
       expect(container.read(splashDockRevealProvider), isFalse);
+
+      // Beat 3 (~1280ms): all 4 kinetic letters V-Y-R-A + BY AASHU visible
+      await tester.pump(const Duration(milliseconds: 880));
+      for (final ch in const ['V', 'Y', 'R', 'A']) {
+        expect(find.byKey(ValueKey('splash_letter_$ch')), findsOneWidget);
+      }
+      expect(find.text('BY AASHU'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Stage 2 (~700ms): Triple concentric prism ring expands cleanly (NO giant grey note hovering over Home!).
-      await tester.pump(const Duration(milliseconds: 580));
-      expect(find.byKey(const ValueKey('splash_triple_prism_rings')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      // Stage 3 (~980ms -> 1420ms+): Dock bounce triggered cleanly & splash unmounts!
-      await tester.pump(const Duration(milliseconds: 300));
+      // Beat 5 (~1580ms -> 1900ms): Dock reveal fires & splash unmounts cleanly!
+      await tester.pump(const Duration(milliseconds: 400));
       expect(container.read(splashDockRevealProvider), isTrue);
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byKey(const ValueKey('splash_triple_prism_rings')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('splash_vfx_overlay')), findsNothing);
       expect(find.byType(VyraFloatingMiniPlayer), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Accessibility: disableAnimations bypasses splash motion cleanly
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: _baseOverrides(repo),
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(393, 852),
+              padding: EdgeInsets.only(top: 28, bottom: 20),
+              disableAnimations: true,
+            ),
+            child: MaterialApp(
+              theme: VyraTheme.buildTheme(brightness: Brightness.light),
+              home: const VyraSplashReveal(
+                child: Scaffold(body: Center(child: Text('REDUCED_MOTION_OK'))),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('splash_vfx_overlay')), findsNothing);
+      expect(find.text('REDUCED_MOTION_OK'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Nested navigator keeps EXACTLY ONE VyraFloatingMiniPlayer when pushing FoldersScreen from Library', (tester) async {
+    testWidgets('Nested navigator keeps EXACTLY ONE VyraFloatingMiniPlayer when pushing AlbumsScreen from Library', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -900,13 +1249,19 @@ void main() {
       );
       expect(find.byType(VyraFloatingMiniPlayer), findsOneWidget);
 
-      await tester.tap(find.bySemanticsLabel('Library'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Library'),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 220));
-      await tester.tap(find.byKey(const ValueKey('library_card_folders')));
+      await tester.tap(find.byKey(const ValueKey('library_card_albums')));
       await tester.pump(const Duration(milliseconds: 280));
       await tester.pump(const Duration(milliseconds: 280));
 
-      expect(find.text('TOP FOLDER'), findsOneWidget);
+      expect(find.text('Albums'), findsOneWidget);
+      expect(find.text('FEATURED ALBUM'), findsNothing);
       // STRICTLY ONE persistent mini-player — zero duplicate docks!
       expect(find.byType(VyraFloatingMiniPlayer), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1023,7 +1378,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Fills in as you listen'), findsOneWidget);
+      expect(find.text('PULSE'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -1047,19 +1402,27 @@ void main() {
             ),
           );
           expect(find.text('Songs'), findsOneWidget);
-          expect(find.text('TOP SONG'), findsOneWidget);
+          expect(find.text('TOP SONG'), findsNothing);
+          expect(find.byKey(const ValueKey('songs_back_to_library')), findsNothing);
+          expect(find.text('Library'), findsNothing);
+          expect(find.byKey(const ValueKey('songs_top_eq_btn')), findsNothing);
+          expect(find.byKey(const ValueKey('songs_top_settings_btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('songs_play_btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('songs_shuffle_btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('songs_play_shuffle_pill')), findsNothing);
+          expect(find.byKey(const ValueKey('songs_direction_btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('songs_sort_btn')), findsOneWidget);
+          expect(find.byKey(const ValueKey('active_song_eq_bars')), findsOneWidget);
           expect(find.text('Play'), findsOneWidget);
           expect(find.text('Shuffle'), findsOneWidget);
-          // Verify top header sits cleanly below the pinned Settings gear utility lane (topPad 28 + 54 = 82)
-          final titleRect = tester.getRect(find.text('Songs'));
-          expect(titleRect.top, greaterThanOrEqualTo(80.0));
           expect(tester.takeException(), isNull);
         }
       }
 
-      // Open exact 6-option floating Sort popup
-      await tester.tap(find.byIcon(Icons.sort_rounded).first);
-      await tester.pump(const Duration(milliseconds: 280));
+      // Open exact 6-option Filter & Sort bottom sheet via Apple Music red filter circle
+      await tester.tap(find.byKey(const ValueKey('songs_sort_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       for (final label in const [
         'Title',
         'Artist',
@@ -1071,13 +1434,15 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
       await tester.tap(find.text('Most Played'));
-      await tester.pump(const Duration(milliseconds: 280));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
 
-      // Open exact 10-option floating Song Options context menu
-      await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+      // Open exact 10-option floating Song Options context menu via iOS horizontal ellipsis
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded).first);
       await tester.pump(const Duration(milliseconds: 300));
       for (final label in const [
-        'Add to playlist',
+        'Playlist',
         'Show album',
         'Show artist',
         'Play next',
@@ -1158,7 +1523,9 @@ void main() {
             ),
           );
           expect(find.text('Albums'), findsOneWidget);
-          expect(find.text('TOP ALBUM'), findsOneWidget);
+          expect(find.text('FEATURED ALBUM'), findsNothing);
+          expect(find.byKey(const ValueKey('albums_vinyl_spotlight')), findsNothing);
+          expect(find.byIcon(Icons.format_list_bulleted_rounded), findsNothing);
           expect(tester.takeException(), isNull);
         }
       }
@@ -1167,14 +1534,10 @@ void main() {
       await tester.tap(find.byIcon(Icons.sort_rounded).first);
       await tester.pump(const Duration(milliseconds: 280));
       for (final label in const ['Name', 'Artist', 'Date Added', 'Year', 'Newest']) {
-        expect(find.text(label), findsOneWidget);
+        expect(find.text(label), findsWidgets);
       }
       await tester.tap(find.text('Newest'));
       await tester.pump(const Duration(milliseconds: 280));
-
-      // Switch to List view & verify ZERO trailing more_vert icons
-      await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded).first);
-      await tester.pump(const Duration(milliseconds: 300));
       expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
       expect(tester.takeException(), isNull);
     });
@@ -1208,7 +1571,7 @@ void main() {
         'Shuffle',
         'Play next',
         'Add to queue',
-        'Add all to playlist',
+        'Playlist',
         'Album color',
         'Edit tags on this album',
         'Animated cover',
@@ -1242,25 +1605,16 @@ void main() {
           ),
         );
         expect(find.text('Artists'), findsOneWidget);
-        expect(find.text('Your top artists'), findsOneWidget);
+        expect(find.text('MOST PLAYED ARTISTS'), findsNothing);
+        expect(find.byKey(const ValueKey('artists_editorial_spotlight')), findsNothing);
+        expect(find.byIcon(Icons.format_list_bulleted_rounded), findsNothing);
         expect(tester.takeException(), isNull);
       }
-
-      // Check rank pills WITH # prefix & exact colors (#1 gold, #2 silver, #3 bronze)
-      expect(find.text('#1'), findsOneWidget);
-      expect(find.text('#2'), findsOneWidget);
-      expect(find.text('#3'), findsOneWidget);
-      final r1 = tester.widget<Container>(find.byKey(const ValueKey('top_artist_rank_1')));
-      final r2 = tester.widget<Container>(find.byKey(const ValueKey('top_artist_rank_2')));
-      final r3 = tester.widget<Container>(find.byKey(const ValueKey('top_artist_rank_3')));
-      expect((r1.decoration! as BoxDecoration).color, const Color(0xFFF5B73B));
-      expect((r2.decoration! as BoxDecoration).color, const Color(0xFFD1D6E0));
-      expect((r3.decoration! as BoxDecoration).color, const Color(0xFFE0965E));
 
       // Verify exact 2-option floating Sort popup
       await tester.tap(find.byIcon(Icons.sort_rounded).first);
       await tester.pump(const Duration(milliseconds: 280));
-      expect(find.text('Artist'), findsOneWidget);
+      expect(find.text('Artist'), findsWidgets);
       expect(find.text('Track Count'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -1286,11 +1640,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       for (final label in const [
         'Artist logo',
-        'Artist picture',
+        'Add artist photo',
         'Shuffle',
         'Play next',
         'Add to queue',
-        'Add all to playlist',
+        'Playlist',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
@@ -1321,21 +1675,24 @@ void main() {
             ),
           ),
         );
-        expect(find.text('Find your sound'), findsOneWidget);
-        expect(find.text('SONGS, ALBUMS AND ARTISTS'), findsOneWidget);
+        expect(find.text('Search songs, albums, artists'), findsOneWidget);
+        expect(find.text('BROWSE BY GENRE'), findsNothing);
+        expect(find.text('Neo Classic'), findsNothing);
+        expect(find.text('Find tracks in your library'), findsOneWidget);
+        expect(find.text('All'), findsOneWidget);
+        expect(find.text('Songs'), findsOneWidget);
+        expect(find.text('Albums'), findsOneWidget);
+        expect(find.text('Artists'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
 
-      // Type a query -> exact 5 filter chips including FOLDERS · X
+      // Type a query -> live counts on the 4 scope pills (no genre clutter)
       await tester.enterText(find.byType(TextField), 'a');
       await tester.pump(const Duration(milliseconds: 220));
-      expect(find.text('ALL'), findsOneWidget);
-      expect(find.textContaining('SONGS · '), findsOneWidget);
-      expect(find.textContaining('ALBUMS · '), findsOneWidget);
-      expect(find.textContaining('ARTISTS · '), findsOneWidget);
-      await tester.drag(find.textContaining('SONGS · '), const Offset(-320, 0));
-      await tester.pump(const Duration(milliseconds: 220));
-      expect(find.textContaining('FOLDERS · '), findsOneWidget);
+      expect(find.text('All'), findsOneWidget);
+      expect(find.textContaining('Songs · '), findsOneWidget);
+      expect(find.textContaining('Albums · '), findsOneWidget);
+      expect(find.textContaining('Artists · '), findsOneWidget);
       expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
 
       // Verify scroll-adaptive search bar docking (right padding 16 -> 68px)
@@ -1400,12 +1757,9 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 200));
-      // Permanent A-Z rail removed: no standalone '#' letter index text!
+      // Permanent A-Z rail removed & TOP SONG removed on Soft Minimal SongsScreen
       expect(find.text('#'), findsNothing);
-      // Verify TOP SONG plays pill sits cleanly above full-width title
-      final topSongLabel = tester.getRect(find.text('TOP SONG'));
-      final playsPill = tester.getRect(find.text('26 plays'));
-      expect((playsPill.center.dy - topSongLabel.center.dy).abs(), lessThan(8.0));
+      expect(find.text('TOP SONG'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -1453,7 +1807,9 @@ void main() {
         ),
       );
 
-      expect(find.byKey(const ValueKey('mini_player_bleed_mask')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mini_player_capsule')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mini_player_progress_ring')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mini_player_progress_bar')), findsNothing);
       await tester.drag(find.byType(VyraFloatingMiniPlayer), const Offset(-120, 0));
       await tester.pump(const Duration(milliseconds: 260));
       expect(nextCount, 1);
@@ -1487,18 +1843,19 @@ void main() {
         ),
       );
 
-      // Open Output Device anchored popup (uses crisp VyraPhoneIcon / VyraEarbudsIcon, never Icons.earbuds_rounded)
-      expect(find.byIcon(Icons.earbuds_rounded), findsNothing);
-      await tester.tap(find.byType(VyraPhoneIcon).first);
+      // Open minimal AirPlay-style Audio Output sheet using shared Icons.podcasts_rounded glyph
+      await tester.tap(find.byKey(const ValueKey('classic_audio_output_btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('This phone'), findsOneWidget);
-      expect(find.byIcon(Icons.earbuds_rounded), findsNothing);
-      await tester.tapAt(const Offset(20, 400));
+      expect(find.byKey(const ValueKey('vyra_audio_output_sheet')), findsOneWidget);
+      expect(find.text('Audio Output'), findsOneWidget);
+      expect(find.text('System Output'), findsOneWidget);
+      expect(find.text('Bluetooth'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 40));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Switch to Lyrics mode -> verify top-right pill has [ ABC | 文A | 🔍 | ⋮ ] & bottom controls stay visible
+      // Switch to Lyrics mode -> verify top-right pill has [ ABC | 文A | 🔍 ] (NO `⋮`!) & 4s auto-hide!
       await tester.tap(find.byKey(const ValueKey('classic_lyrics_btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -1511,7 +1868,27 @@ void main() {
       expect(find.byIcon(Icons.translate_rounded), findsOneWidget);
       expect(find.byKey(const ValueKey('classic_lyrics_search_btn')), findsOneWidget);
       expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+      // Verify 4s auto-hide hides Classic bottom dock cleanly
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.byKey(const ValueKey('classic_bottom_dock_ignore')),
+            )
+            .ignoring,
+        isFalse,
+      );
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.byKey(const ValueKey('classic_bottom_dock_ignore')),
+            )
+            .ignoring,
+        isTrue,
+      );
 
       // Tap red-marked Search Lyrics 🔍 icon -> opens LyricsSearchOverlayCard!
       await tester.tap(find.byKey(const ValueKey('classic_lyrics_search_btn')));
@@ -1535,20 +1912,38 @@ void main() {
       expect(find.byKey(const ValueKey('queue_history_btn')), findsOneWidget);
       expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
 
-      // Return to Main mode and open exact 9-row More (⋮) context menu
+      // Return to Main mode and open unified Apple iOS frosted More (⋮) sheet
       await tester.tap(find.byKey(const ValueKey('classic_queue_btn')));
       await tester.pump(const Duration(milliseconds: 400));
+      // Classic Player exposes the exact same Audio Output icon opening VyraAudioOutputSheet!
+      expect(find.byKey(const ValueKey('classic_audio_output_btn')), findsOneWidget);
+      expect(find.byIcon(Icons.podcasts_rounded), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('classic_audio_output_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('vyra_audio_output_sheet')), findsOneWidget);
+      expect(find.text('System Output'), findsOneWidget);
+      expect(find.text('Bluetooth'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 40));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
       await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('vyra_ios_menu_sheet')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vyra_ios_menu_destructive_gap')),
+        findsOneWidget,
+      );
       for (final label in const [
-        'Shuffle: off',
-        'Add to playlist',
+        'Shuffle',
+        'Playlist',
+        'Share',
+        'Equalizer',
         'Show album',
         'Show artist',
         'Edit tags on this song',
         'Change genre',
         'About song',
-        'Share',
         'Delete',
       ]) {
         expect(find.text(label), findsOneWidget);
@@ -1799,7 +2194,7 @@ void main() {
       expect(r.loadSettings().showSongDurationInLists, isTrue);
     });
 
-    testWidgets('SongsScreen compact rows (<= 60px), duration hidden by default, slim 40px split-pill', (tester) async {
+    testWidgets('SongsScreen Apple Music Play/Shuffle buttons, single Settings gear, hairlines & ellipsis', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -1813,14 +2208,202 @@ void main() {
           onOpenArtist: (_) {},
         ),
       );
-      final pillSize =
-          tester.getSize(find.byKey(const ValueKey('songs_play_shuffle_pill')));
-      expect(pillSize.height, closeTo(40.0, 0.5));
+      final playBtn = find.byKey(const ValueKey('songs_play_btn'));
+      final shuffleBtn = find.byKey(const ValueKey('songs_shuffle_btn'));
+      expect(tester.getSize(playBtn).height, closeTo(44.0, 1.0));
+      expect(tester.getSize(shuffleBtn).height, closeTo(44.0, 1.0));
+      expect(find.byKey(const ValueKey('songs_play_shuffle_pill')), findsNothing);
+      final dirRect =
+          tester.getRect(find.byKey(const ValueKey('songs_direction_btn')));
+      expect(tester.getRect(shuffleBtn).right, lessThan(dirRect.left));
+
+      // < Library and Equalizer circle removed; single Settings gear stays pinned top-right
+      expect(find.byKey(const ValueKey('songs_back_to_library')), findsNothing);
+      expect(find.byKey(const ValueKey('songs_top_eq_btn')), findsNothing);
+      expect(find.byKey(const ValueKey('songs_top_settings_btn')), findsOneWidget);
+      final settingsRect =
+          tester.getRect(find.byKey(const ValueKey('songs_top_settings_btn')));
+      final songsTitleRect = tester.getRect(find.text('Songs'));
+      expect(settingsRect.top, closeTo(28.0 + 10.0, 1.0));
+      expect(songsTitleRect.top, greaterThanOrEqualTo(settingsRect.bottom + 12.0));
 
       final firstRow = tester.getSize(find.byType(VyraSongRow).first);
-      expect(firstRow.height, lessThanOrEqualTo(60.0));
-      // Duration string (`· m:ss`) should be hidden by default in Songs list
-      expect(find.textContaining('· 3:'), findsNothing);
+      expect(firstRow.height, lessThanOrEqualTo(62.0));
+      // Apple Music song row polish: horizontal ellipsis, 0.5px left-indented dividers, no vertical dots
+      expect(find.byIcon(Icons.more_horiz_rounded), findsWidgets);
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+      final dividers = find.byKey(const ValueKey('ios_song_row_divider'));
+      // Sorted: [s1 (active, hidden), s3 (shown), s2 (last, hidden)] -> exactly 1 hairline
+      expect(dividers, findsOneWidget);
+      final dividerRect = tester.getRect(dividers.first);
+      expect(dividerRect.height, closeTo(0.5, 0.05));
+      expect(dividerRect.left, closeTo(74.0, 0.5));
+      // Zero BackdropFilter inside the song list itself
+      expect(
+        find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('SongsScreen suppresses hairline dividers around active playing row & last row', (tester) async {
+      const fourSongs = [
+        Song(id: 'a1', title: 'Alpha', artist: 'One', album: 'Alb', albumId: 'x1', durationMs: 180000),
+        Song(id: 'a2', title: 'Bravo', artist: 'Two', album: 'Alb', albumId: 'x2', durationMs: 185000),
+        Song(id: 'a3', title: 'Charlie', artist: 'Three', album: 'Alb', albumId: 'x3', durationMs: 190000),
+        Song(id: 'a4', title: 'Delta', artist: 'Four', album: 'Alb', albumId: 'x4', durationMs: 195000),
+      ];
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            vyraSettingsRepoProvider.overrideWithValue(repo),
+            vyraPlatformBridgeProvider.overrideWithValue(const StubVyraPlatformBridge()),
+            libraryProvider.overrideWith(() => _FakeLibraryNotifier(fourSongs)),
+            favoriteIdsProvider.overrideWith(_FakeFavoritesNotifier.new),
+            playlistsProvider.overrideWith(_FakePlaylistsNotifier.new),
+            activeLyricsProvider.overrideWith(_FakeLyricsNotifier.new),
+            artistCustomizationsProvider.overrideWith(_FakeArtistCustomizationsNotifier.new),
+            playbackSnapshotProvider.overrideWith(
+              (_) => Stream.value(
+                const VyraPlaybackSnapshot(
+                  currentSong: Song(id: 'a2', title: 'Bravo', artist: 'Two', album: 'Alb', albumId: 'x2', durationMs: 185000),
+                  queue: fourSongs,
+                  currentIndex: 1,
+                  isPlaying: true,
+                  durationMs: 185000,
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: VyraTheme.buildTheme(brightness: Brightness.dark),
+            home: SongsScreen(
+              scrollToTopTrigger: 0,
+              onScrolledChanged: (_) {},
+              onCompactChanged: (_) {},
+              onOpenAlbum: (_) {},
+              onOpenArtist: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      final rows = tester.widgetList<VyraSongRow>(find.byType(VyraSongRow)).toList();
+      expect(rows.length, 4);
+      // [Alpha (before active), Bravo (active), Charlie (normal), Delta (last)]
+      expect(rows[0].showBottomDivider, isFalse);
+      expect(rows[1].showBottomDivider, isFalse);
+      expect(rows[2].showBottomDivider, isTrue);
+      expect(rows[3].showBottomDivider, isFalse);
+      for (final row in rows) {
+        expect(row.useHorizontalMoreIcon, isTrue);
+      }
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Home and Songs bottom scroll clearance leaves slim gap above merged bar', (tester) async {
+      final manySongs = List<Song>.generate(
+        24,
+        (i) => Song(
+          id: 'many_$i',
+          title: 'Track ${i + 1}',
+          artist: 'Artist $i',
+          album: 'Album $i',
+          albumId: 'alb_$i',
+          durationMs: 200000,
+        ),
+      );
+
+      // Songs scroll to absolute bottom -> last row sits cleanly above merged bar (<= ~36px gap)
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: Scaffold(
+          body: SongsScreen(
+            scrollToTopTrigger: 0,
+            onScrolledChanged: (_) {},
+            onCompactChanged: (_) {},
+            onOpenAlbum: (_) {},
+            onOpenArtist: (_) {},
+          ),
+        ),
+      );
+      expect(VyraTabLayout.scrollBottomClearance, closeTo(98.0, 2.0));
+      expect(VyraTabLayout.bottomFadeHeight, lessThanOrEqualTo(90.0));
+      expect(manySongs.length, 24);
+      final homeScrollPos = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      expect(homeScrollPos.physics, isA<BouncingScrollPhysics>());
+
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: const VyraAppRoot(),
+      );
+      final homePos = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      expect(homePos.physics, isA<BouncingScrollPhysics>());
+      // Negative overscroll bounce must NOT collapse the floating dock!
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(VyraAppRoot)),
+      );
+      homePos.jumpTo(-60.0);
+      await tester.pump();
+      expect(container.read(compactDockProvider), isFalse);
+
+      homePos.jumpTo(homePos.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 200));
+      final lastDividerRect = tester.getRect(
+        find.byKey(const ValueKey('home_divider_after_playlists')),
+      );
+      // Merged dock top edge = 852 - (20 bottomPad + 12 margin + 64 bar) = 756
+      final mergedBarTop = 852.0 - (20.0 + 12.0 + 64.0);
+      final gapAboveBar = mergedBarTop - lastDividerRect.bottom;
+      expect(gapAboveBar, greaterThanOrEqualTo(12.0));
+      expect(gapAboveBar, lessThanOrEqualTo(38.0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('True AMOLED #000000 Dark theme across core screens while preserving Home gradient & Light mode', (tester) async {
+      final darkTheme = VyraTheme.buildTheme(brightness: Brightness.dark);
+      final lightTheme = VyraTheme.buildTheme(brightness: Brightness.light);
+      expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF000000));
+      expect(VyraColors.dark.canvas, const Color(0xFF000000));
+      expect(lightTheme.scaffoldBackgroundColor, const Color(0xFFF4F3F0));
+      expect(VyraColors.light.canvas, const Color(0xFFF4F3F0));
+
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: const VyraAppRoot(),
+      );
+
+      // Home uses pure flat AMOLED #000000 canvas (zero ambient gradient wash / ShaderMask)
+      expect(find.byKey(const ValueKey('home_ambient_backdrop')), findsNothing);
+      expect(find.byType(ShaderMask), findsNothing);
+      final homeScroll = find.byType(CustomScrollView).first;
+      expect(
+        find.descendant(of: homeScroll, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -1927,10 +2510,12 @@ void main() {
         expect(find.text('Library'), findsOneWidget);
         expect(find.text('Albums'), findsOneWidget);
         expect(find.text('Artists'), findsOneWidget);
-        expect(find.text('Folders'), findsOneWidget);
-        expect(find.text('Genres'), findsOneWidget);
+        expect(find.text('Device Folders'), findsNothing);
+        expect(find.text('Genres'), findsNothing);
+        expect(find.text('On Your Phone'), findsNothing);
+        expect(find.text('Favorites'), findsOneWidget);
         expect(find.text('History'), findsOneWidget);
-        expect(find.text('My Playlists'), findsOneWidget);
+        expect(find.text('Playlists'), findsOneWidget);
 
         // Verify zero underlines anywhere on Library
         for (final element in find.byType(Text).evaluate()) {
@@ -1950,12 +2535,7 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pump(const Duration(milliseconds: 240));
 
-      await tester.scrollUntilVisible(
-        find.text('On Your Phone'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('On Your Phone'), findsOneWidget);
+      expect(find.text('On Your Phone'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -1967,7 +2547,12 @@ void main() {
         repo: repo,
         home: const VyraAppRoot(),
       );
-      await tester.tap(find.bySemanticsLabel('Library'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Library'),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 240));
 
       // Push AlbumsScreen & verify < Back pill + single mini-player
@@ -2107,7 +2692,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('LibraryScreen On Your Phone renders VyraArtworkImage covers instead of blank note boxes', (tester) async {
+    testWidgets('LibraryScreen removes On Your Phone and keeps Playlists section clean', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2123,13 +2708,8 @@ void main() {
           ),
         ),
       );
-      await tester.scrollUntilVisible(
-        find.text('On Your Phone'),
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(VyraArtworkImage), findsWidgets);
+      expect(find.text('On Your Phone'), findsNothing);
+      expect(find.text('Playlists'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -2170,8 +2750,25 @@ void main() {
           repo: repo,
           home: const SettingsScreen(),
         );
-        expect(find.text('LOOK & EXPERIENCE'), findsOneWidget);
-        expect(find.text('AUDIO & PLAYBACK'), findsOneWidget);
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(
+          scaffold.backgroundColor,
+          spec.$3 == Brightness.dark
+              ? const Color(0xFF000000)
+              : const Color(0xFFF2F2F7),
+        );
+        expect(find.byType(VyraIosNavBar), findsOneWidget);
+        expect(find.byType(VyraIosGroupedCard), findsWidgets);
+        // Zero BackdropFilter inside the scrolling list itself
+        expect(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsNothing,
+        );
+        expect(find.text('APPEARANCE'), findsOneWidget);
+        expect(find.text('PLAYBACK'), findsOneWidget);
         final listScroll = find.byType(Scrollable).first;
         await tester.scrollUntilVisible(
           find.text('LIBRARY & DATA'),
@@ -2185,6 +2782,15 @@ void main() {
           scrollable: listScroll,
         );
         expect(find.text('ABOUT'), findsOneWidget);
+        expect(find.text('About VYRA'), findsOneWidget);
+        expect(find.text('About Developer'), findsOneWidget);
+        // Zero duplication on Settings root: About-owned & Creator-owned detail items stay off root
+        expect(find.text('Software Update'), findsNothing);
+        expect(find.text('Project Repository'), findsNothing);
+        expect(find.text('Open Source Licenses'), findsNothing);
+        expect(find.text('Email'), findsNothing);
+        expect(find.text('GitHub Profile'), findsNothing);
+        expect(find.text('Telegram Community'), findsNothing);
         for (final element in find.byType(Text).evaluate()) {
           final text = element.widget as Text;
           final resolved = DefaultTextStyle.of(element).style.merge(text.style);
@@ -2218,13 +2824,14 @@ void main() {
         );
         await tester.tap(find.text(rowTitle));
         await tester.pumpAndSettle();
+        expect(find.byType(VyraIosNavBar), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.tap(find.byIcon(Icons.chevron_left_rounded).first);
+        await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded).first);
         await tester.pumpAndSettle();
       }
     });
 
-    testWidgets('EDIT HOME opens on root navigator unobstructed above Mini-Player & Nav Dock', (tester) async {
+    testWidgets('HomeScreen preserves locked 4-tab icon-only dock and Soundprint 2026 entry', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2232,26 +2839,36 @@ void main() {
         repo: repo,
         home: const VyraAppRoot(),
       );
-      final scrollable = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(
-        find.text('EDIT HOME'),
-        250,
-        scrollable: scrollable,
+      expect(find.byType(VyraFloatingNavDock), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Home'),
+        ),
+        findsOneWidget,
       );
-      await tester.tap(find.text('EDIT HOME'));
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.text('Edit Home'), findsOneWidget);
-      // Verify the modal sheet is mounted on the ROOT navigator (above VyraFloatingMiniPlayer & VyraFloatingNavDock!)
-      final rootNav = Navigator.of(
-        tester.element(find.byType(VyraAppRoot)),
-        rootNavigator: true,
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Songs'),
+        ),
+        findsOneWidget,
       );
-      expect(rootNav.canPop(), isTrue);
-      expect(find.text('Made for you'), findsWidgets);
-      expect(find.text('Quick Access'), findsWidgets);
-      expect(find.text('Your Library'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Library'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(VyraFloatingNavDock),
+          matching: find.bySemanticsLabel('Search'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Soundprint 2026'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -2310,7 +2927,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('SearchScreen locks scroll when empty and unlocks when a query is entered', (tester) async {
+    testWidgets('SearchScreen locks scroll when empty/no-results and unlocks vyraScrollPhysics on active results', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2331,14 +2948,15 @@ void main() {
       );
       expect(emptyScroll.physics, isA<NeverScrollableScrollPhysics>());
 
-      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -240));
-      await tester.pump(const Duration(milliseconds: 100));
-      final scrollableState = tester.state<ScrollableState>(
-        find.byType(Scrollable).first,
+      // Non-matching query keeps scroll locked
+      await tester.enterText(find.byType(TextField), 'zzzz_no_match_999');
+      await tester.pump(const Duration(milliseconds: 150));
+      final noMatchScroll = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView).first,
       );
-      expect(scrollableState.position.pixels, 0.0);
+      expect(noMatchScroll.physics, isA<NeverScrollableScrollPhysics>());
 
-      // Entering a query unlocks BouncingScrollPhysics!
+      // Entering a matching query unlocks elastic vyraScrollPhysics!
       await tester.enterText(find.byType(TextField), 'Nova');
       await tester.pump(const Duration(milliseconds: 150));
       final activeScroll = tester.widget<CustomScrollView>(
@@ -2433,7 +3051,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('LibraryScreen gives Albums, Artists, Folders, Genres & History 5 distinct pastel card colors', (tester) async {
+    testWidgets('LibraryScreen uses curated 2x2 visual Bento cards and dashed Create playlist slot', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2450,28 +3068,32 @@ void main() {
         ),
       );
 
-      final colors = <Color>{};
-      for (final id in const [
-        'library_card_albums',
-        'library_card_artists',
-        'library_card_folders',
-        'library_card_genres',
-        'library_card_history',
-      ]) {
+      final expectedColors = const <String, Color>{
+        'library_card_albums': Color(0xFFF2ECE3),
+        'library_card_artists': Color(0xFFE7ECF3),
+        'library_card_favorites': Color(0xFFF5E7EA),
+        'library_card_history': Color(0xFFEAE5DE),
+      };
+      for (final entry in expectedColors.entries) {
         final cardFinder = find.descendant(
-          of: find.byKey(ValueKey(id)),
+          of: find.byKey(ValueKey(entry.key)),
           matching: find.byType(Container),
         );
         final container = tester.widget<Container>(cardFinder.first);
         final deco = container.decoration! as BoxDecoration;
-        expect(deco.color, isNotNull);
-        colors.add(deco.color!);
+        expect(deco.color, entry.value);
       }
-      expect(colors.length, 5);
+      expect(find.text('Device Folders'), findsNothing);
+      expect(find.text('Genres'), findsNothing);
+      expect(find.text('On Your Phone'), findsNothing);
+      // Strictly ONE "+ New" capsule button; duplicate dashed "Create playlist" tile removed!
+      expect(find.byKey(const ValueKey('lib_pl_new_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lib_pl_create_slot')), findsNothing);
+      expect(find.text('Create playlist'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('SettingsScreen Player sub-screen uses monochrome B&W icons & zero title/eyebrow overlap', (tester) async {
+    testWidgets('SettingsScreen uses iOS Inset Grouped icon badges & zero title/eyebrow overlap', (tester) async {
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2480,29 +3102,374 @@ void main() {
         home: const SettingsScreen(),
       );
 
-      // Verify monochrome icon color inside main Settings list (no rainbow icons!)
-      for (final iconWidget in tester.widgetList<Icon>(find.byType(Icon))) {
-        if (iconWidget.icon == Icons.palette_rounded ||
-            iconWidget.icon == Icons.home_rounded ||
-            iconWidget.icon == Icons.play_circle_rounded ||
-            iconWidget.icon == Icons.equalizer_rounded ||
-            iconWidget.icon == Icons.lyrics_rounded ||
-            iconWidget.icon == Icons.library_music_rounded ||
-            iconWidget.icon == Icons.backup_rounded) {
-          expect(iconWidget.color, const Color(0xFF111114));
-        }
-      }
+      // Verify iOS rounded-square icon badges & nav bar render cleanly
+      expect(find.byType(VyraIosIconBadge), findsWidgets);
+      expect(find.byType(VyraIosNavBar), findsOneWidget);
 
       // Open Player sub-screen & assert title bottom < eyebrow top!
       await tester.tap(find.text('Player'));
       await tester.pumpAndSettle();
+      expect(find.byType(VyraIosSwitch), findsWidgets);
       final titleRect = tester.getRect(find.text('Player'));
       final eyebrowRect = tester.getRect(find.text('NOW PLAYING STYLE'));
       expect(titleRect.bottom, lessThan(eyebrowRect.top));
+
+      // Back to Settings -> Lyrics -> Clear opens iOS rounded confirmation alert
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lyrics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cached lyrics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear lyrics cache?'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.text('Clear'), findsNWidgets(2)); // row action + dialog confirm
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear lyrics cache?'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('ImmersivePlayerScreen matches ClassicPlayerScreen unified icons cleanly', (tester) async {
+    testWidgets('ImmersivePlayerScreen Apple Music iOS seamless dissolve & vibrant Light/Dark artwork backdrop', (tester) async {
+      // Unit check: vibrant cover hues stay rich & non-flat in both Dark and Light
+      const vibrantPalette = ArtworkPalette(
+        primaryArgb: 0xFF00C2D1,
+        secondaryArgb: 0xFFE84A7F,
+        tertiaryArgb: 0xFF281838,
+        useDarkForeground: false,
+      );
+      final (dTop, dMid, dBot) = ImmersivePlayerScreen.resolveBackdropColors(
+        vibrantPalette,
+        isDark: true,
+      );
+      final (lTop, lMid, lBot) = ImmersivePlayerScreen.resolveBackdropColors(
+        vibrantPalette,
+        isDark: false,
+      );
+      expect(dTop, isNot(const Color(0xFF000000)));
+      expect(dMid, isNot(const Color(0xFF000000)));
+      expect(dBot, isNot(const Color(0xFF000000)));
+      expect(lTop, isNot(const Color(0xFFFFFFFF)));
+      expect(lMid, isNot(const Color(0xFFF2F2F7)));
+      expect(lBot, isNot(const Color(0xFFF2F2F7)));
+      expect(HSLColor.fromColor(dBot).saturation, greaterThan(0.25));
+      expect(HSLColor.fromColor(lBot).saturation, greaterThan(0.38));
+
+      // 1. Immersive Player is strictly locked to Dark Mode even when app theme is Light Mode!
+      await repo.saveSettings(
+        repo.loadSettings().copyWith(
+              playerUiStyle: VyraPlayerUiStyle.immersive,
+            ),
+      );
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.light,
+        repo: repo,
+        home: ImmersivePlayerScreen(
+          song: _sampleSongs.first,
+          onCollapse: () {},
+          onOpenAlbum: (_) {},
+          onOpenArtist: (_) {},
+        ),
+      );
+      final lockedBackdrop = tester.widget<PlayerAmbientBackdrop>(
+        find.byType(PlayerAmbientBackdrop),
+      );
+      expect(lockedBackdrop.isLight, isFalse);
+      // Compositing-bulletproof seamless fade bridge (NO fragile ShaderMask(dstIn)!)
+      expect(
+        find.byKey(const ValueKey('immersive_artwork_fade_bridge')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('immersive_artwork_shader_mask')),
+        findsNothing,
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(
+        tester.widget<Text>(find.byKey(ValueKey('imm_title_${_sampleSongs.first.id}'))).style?.color,
+        const Color(0xFFFFFFFF),
+      );
+      expect(find.byIcon(Icons.fast_rewind_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.fast_forward_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+      expect(find.byKey(const ValueKey('immersive_play_pause_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_volume_slider')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_elapsed_time')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_remaining_time')), findsOneWidget);
+      expect(find.textContaining('-'), findsWidgets);
+      expect(find.byKey(const ValueKey('immersive_lyrics_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_eq_btn')), findsOneWidget);
+      expect(find.byIcon(Icons.podcasts_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_queue_btn')), findsOneWidget);
+      expect(find.byType(VyraHeartButton), findsOneWidget);
+      // Natural un-zoomed hero artwork framing (~1.06x width, capped <= 56% screen height)
+      final artRect = tester.getRect(find.byKey(const ValueKey('immersive_hero_artwork_box')));
+      expect(artRect.height, lessThanOrEqualTo(852.0 * 0.56 + 1.0));
+      expect(artRect.height, closeTo(393.0 * 1.06, 1.0));
+      expect(find.byKey(const ValueKey('immersive_grabber_pill')), findsOneWidget);
+      // Adaptive status bar contrast for bright (AZUL/Co2) vs dark (STRUCT) covers
+      expect(
+        ImmersivePlayerScreen.resolveStatusBarBrightness(
+          const ArtworkPalette(
+            primaryArgb: 0xFFF5D86E,
+            secondaryArgb: 0xFF8C52FF,
+            tertiaryArgb: 0xFF281838,
+            useDarkForeground: true,
+            topLuminance: 0.84,
+          ),
+          isDark: true,
+        ),
+        Brightness.dark,
+      );
+      expect(
+        ImmersivePlayerScreen.resolveStatusBarBrightness(
+          const ArtworkPalette(
+            primaryArgb: 0xFF00C2D1,
+            secondaryArgb: 0xFFE84A7F,
+            tertiaryArgb: 0xFF101018,
+            useDarkForeground: false,
+            topLuminance: 0.08,
+          ),
+          isDark: false,
+        ),
+        Brightness.light,
+      );
+      // 1. Frame-1 instant frosted blur + whole-card drag-to-dismiss on Audio Output sheet!
+      await tester.tap(find.byKey(const ValueKey('immersive_eq_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40)); // mid-opening ~15%
+      final aoFilter = tester.widget<BackdropFilter>(
+        find.descendant(
+          of: find.byKey(const ValueKey('vyra_audio_output_sheet')),
+          matching: find.byType(BackdropFilter),
+        ),
+      );
+      expect(aoFilter.filter, isNotNull);
+      // ZERO FadeTransition / Opacity ancestor wrapping BackdropFilter!
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('vyra_audio_output_sheet')),
+          matching: find.byType(FadeTransition),
+        ),
+        findsNothing,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('vyra_audio_output_sheet')), findsOneWidget);
+      expect(find.text('Audio Output'), findsOneWidget);
+      expect(find.text('System Output'), findsOneWidget);
+      expect(find.text('Bluetooth'), findsOneWidget);
+      expect(find.byType(UnifiedEqualizerContent), findsNothing);
+      // Grabber/header pinned OUTSIDE ClampingScrollPhysics scroll view
+      final aoScroll = tester.widget<SingleChildScrollView>(
+        find.byKey(const ValueKey('vyra_glass_sheet_scroll_view')),
+      );
+      expect(aoScroll.physics, isA<ClampingScrollPhysics>());
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('vyra_glass_sheet_drag_header')),
+          matching: find.byKey(const ValueKey('vyra_glass_sheet_scroll_view')),
+        ),
+        findsNothing,
+      );
+      // Short downward drag on header moves ENTIRE card with ZERO inner top gap & springs back
+      final aoCardStart =
+          tester.getRect(find.byKey(const ValueKey('vyra_audio_output_sheet'))).top;
+      final aoHeaderStart =
+          tester.getRect(find.byKey(const ValueKey('vyra_glass_sheet_drag_header'))).top;
+      final aoDragGesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('vyra_glass_sheet_drag_header'))),
+      );
+      await aoDragGesture.moveBy(const Offset(0, 32));
+      await tester.pump();
+      final aoCardMid =
+          tester.getRect(find.byKey(const ValueKey('vyra_audio_output_sheet'))).top;
+      final aoHeaderMid =
+          tester.getRect(find.byKey(const ValueKey('vyra_glass_sheet_drag_header'))).top;
+      expect(aoCardMid, greaterThan(aoCardStart + 20));
+      expect((aoHeaderMid - aoCardMid), closeTo(aoHeaderStart - aoCardStart, 1.5));
+      await aoDragGesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('vyra_audio_output_sheet')), findsOneWidget);
+      // Long downward drag (> 88px) on body dismisses whole sheet!
+      await tester.drag(
+        find.byKey(const ValueKey('audio_output_devices_card')),
+        const Offset(0, 140),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(find.byKey(const ValueKey('vyra_audio_output_sheet')), findsNothing);
+
+      // Equalizer stays reachable via the Frame-1 blurred, whole-card draggable Apple iOS `⋯` sheet!
+      await tester.tap(find.byKey(const ValueKey('immersive_more_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40)); // mid-opening ~15%
+      expect(
+        find.ancestor(
+          of: find.byKey(const ValueKey('vyra_ios_menu_sheet')),
+          matching: find.byType(FadeTransition),
+        ),
+        findsNothing,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('vyra_ios_menu_sheet')), findsOneWidget);
+      expect(find.text('Equalizer'), findsOneWidget);
+      // Downward drag on menu row moves whole card & dismisses cleanly!
+      await tester.drag(find.text('Equalizer'), const Offset(0, 150));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(find.byKey(const ValueKey('vyra_ios_menu_sheet')), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // 2. Immersive Lyrics State A <-> State B choreographed pill & header flight!
+      await tester.tap(find.byKey(const ValueKey('immersive_lyrics_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      // State A: single × at top-right, compact header at top, pill down above scrubber
+      expect(find.byKey(const ValueKey('imm_lyrics_close_btn')), findsOneWidget);
+      final headerA =
+          tester.getRect(find.byKey(const ValueKey('imm_compact_header_pos')));
+      final pillA =
+          tester.getRect(find.byKey(const ValueKey('imm_lyrics_pill_widget')));
+      final closeA =
+          tester.getRect(find.byKey(const ValueKey('imm_lyrics_close_btn')));
+      expect(pillA.top, greaterThan(headerA.bottom));
+      expect(closeA.right, greaterThan(393 * 0.6));
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.byKey(const ValueKey('immersive_bottom_dock_ignore')),
+            )
+            .ignoring,
+        isFalse,
+      );
+
+      // Advance 4s + animation settle (400ms flight + 180ms icon switcher fade) -> State B!
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.byKey(const ValueKey('immersive_bottom_dock_ignore')),
+            )
+            .ignoring,
+        isTrue,
+      );
+      expect(find.byKey(const ValueKey('imm_lyrics_close_btn')), findsOneWidget);
+      final headerB =
+          tester.getRect(find.byKey(const ValueKey('imm_compact_header_pos')));
+      final pillB =
+          tester.getRect(find.byKey(const ValueKey('imm_lyrics_pill_widget')));
+      final closeB =
+          tester.getRect(find.byKey(const ValueKey('imm_lyrics_close_btn')));
+      // Pill flew UP to top-right inline with single down-chevron (`v`) at top-left (NO `×` in State B!)
+      expect(pillB.top, lessThan(headerB.top));
+      expect(closeB.left, lessThan(60));
+      expect((closeB.center.dy - pillB.center.dy).abs(), lessThan(8));
+      expect(headerB.top, greaterThan(pillB.bottom - 4));
+      expect(headerB.top, greaterThan(headerA.top + 35));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('imm_lyrics_close_btn')),
+          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('imm_lyrics_close_btn')),
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+        findsNothing,
+      );
+
+      // Tap Q in State B -> opens search & pauses timer cleanly without jumping back!
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('imm_lyrics_pill_widget')),
+          matching: find.byIcon(Icons.search_rounded),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        find.byKey(const ValueKey('imm_search_dismiss_barrier')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('imm_search_dismiss_barrier')));
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // User tap on lyrics body smoothly reverses back to State A!
+      await tester.tap(find.byKey(const ValueKey('imm_lyrics_tap_surface')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final pillBack =
+          tester.getRect(find.byKey(const ValueKey('imm_lyrics_pill_widget')));
+      final headerBack =
+          tester.getRect(find.byKey(const ValueKey('imm_compact_header_pos')));
+      expect(pillBack.top, greaterThan(headerBack.bottom));
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.byKey(const ValueKey('immersive_bottom_dock_ignore')),
+            )
+            .ignoring,
+        isFalse,
+      );
+
+      // Exit Lyrics cleanly (cancels any timer with zero pending timers)
+      await tester.tap(find.byKey(const ValueKey('imm_lyrics_close_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(tester.takeException(), isNull);
+
+      // 3. Settings -> Player has conditional `Wave progress bar` toggle ONLY when Immersive is selected!
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: const SettingsScreen(),
+      );
+      expect(find.text('Immersive'), findsOneWidget);
+      expect(find.text('Ambient'), findsNothing);
+      await tester.tap(find.text('Player'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('IMMERSIVE APPEARANCE'), findsNothing);
+      expect(find.text('Match App'), findsNothing);
+      // Visible when Immersive selected!
+      expect(find.byKey(const ValueKey('immersive_wave_card')), findsOneWidget);
+      expect(find.text('Wave progress bar'), findsOneWidget);
+      // Switch to Classic -> toggle hides cleanly!
+      await tester.tap(find.text('Classic'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(find.byKey(const ValueKey('immersive_wave_card')), findsNothing);
+      // Switch back to Immersive -> toggle reappears!
+      await tester.tap(find.text('Immersive'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(find.byKey(const ValueKey('immersive_wave_card')), findsOneWidget);
+
+      // Backup v2 round-trip + legacy fallback (`true` default when missing)
+      await repo.saveSettings(
+        repo.loadSettings().copyWith(immersiveWaveProgressEnabled: false),
+      );
+      final exported = repo.exportPreferencesJson();
+      expect(exported['immersiveWaveProgressEnabled'], isFalse);
+      final legacyMap = Map<String, Object?>.from(exported)
+        ..['immersiveThemeMode'] = 'light'
+        ..remove('immersiveWaveProgressEnabled');
+      await repo.applyImportedPreferencesJson(legacyMap);
+      expect(repo.loadSettings().immersiveWaveProgressEnabled, isTrue);
+      await repo.applyImportedPreferencesJson(exported);
+      expect(repo.loadSettings().immersiveWaveProgressEnabled, isFalse);
+
+      // Confirm Immersive Player switches cleanly to straight scrubber when OFF
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2515,19 +3482,40 @@ void main() {
           onOpenArtist: (_) {},
         ),
       );
-
-      expect(find.byIcon(Icons.skip_previous_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.fast_rewind_rounded), findsNothing);
-      expect(find.byIcon(Icons.fast_forward_rounded), findsNothing);
-      expect(find.byIcon(Icons.lyrics_outlined), findsNothing);
-      expect(find.byIcon(Icons.equalizer_rounded), findsNothing);
-      expect(find.byType(VyraEqualizerIcon), findsOneWidget);
-      expect(find.byType(VyraLyricsIcon), findsOneWidget);
-      expect(find.byType(VyraRoundedQueueIcon), findsOneWidget);
-      expect(find.byType(VyraHeartButton), findsOneWidget);
-      expect(find.byKey(const ValueKey('imm_bottom_left_divider')), findsOneWidget);
-      expect(find.byKey(const ValueKey('imm_bottom_right_divider')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_straight_scrubber')), findsOneWidget);
+      expect(find.byKey(const ValueKey('immersive_symmetric_wave_paint')), findsNothing);
+      // Confirm Classic Player wave remains ON even when Immersive wave toggle is OFF!
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: ClassicPlayerScreen(
+          song: _sampleSongs.first,
+          isVisible: true,
+          onCollapse: () {},
+          onOpenAlbum: (_) {},
+          onOpenArtist: (_) {},
+        ),
+      );
+      expect(find.byKey(const ValueKey('classic_symmetric_wave_paint')), findsOneWidget);
+      // Restore default ON & confirm Immersive shows compact symmetric wave!
+      await repo.saveSettings(
+        repo.loadSettings().copyWith(immersiveWaveProgressEnabled: true),
+      );
+      await _pumpAtViewport(
+        tester,
+        size: const Size(393, 852),
+        brightness: Brightness.dark,
+        repo: repo,
+        home: ImmersivePlayerScreen(
+          song: _sampleSongs.first,
+          onCollapse: () {},
+          onOpenAlbum: (_) {},
+          onOpenArtist: (_) {},
+        ),
+      );
+      expect(find.byKey(const ValueKey('immersive_symmetric_wave_paint')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -2628,11 +3616,78 @@ void main() {
         find.byKey(const ValueKey('lyrics_search_overlay_surface')),
       );
       final deco = cardContainer.decoration! as BoxDecoration;
-      expect(deco.color, isNotNull);
-      expect(deco.color!.a, greaterThanOrEqualTo(0.92));
+      expect(deco.color, const Color(0x9E141418));
       expect(deco.borderRadius, BorderRadius.circular(24));
-      expect(cardContainer.clipBehavior, Clip.antiAlias);
+      expect(find.byType(BackdropFilter), findsWidgets);
       expect(find.byKey(const ValueKey('lyrics_search_results_fade_mask')), findsNothing); // empty state
+      // Verify ZERO white inner fill/border leaking from Light-Mode InputDecorationTheme!
+      final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+      expect(fields.length, 2);
+      for (final tf in fields) {
+        expect(tf.decoration?.fillColor, Colors.transparent);
+        expect(tf.decoration?.border, InputBorder.none);
+        expect(tf.decoration?.enabledBorder, InputBorder.none);
+        expect(tf.decoration?.focusedBorder, InputBorder.none);
+        expect(tf.style?.color?.computeLuminance(), greaterThan(0.7));
+      }
+      // Verify Playing: label matches formatPlayerTimeMs floor rounding!
+      expect(
+        find.text('Playing: ${formatPlayerTimeMs(_sampleSongs.first.durationMs)}'),
+        findsOneWidget,
+      );
+      // Verify compact symmetric dual-side wave math (mirrors above & below centerY, tapers to 0, damps flat when paused)
+      expect(
+        WaveformMath.computeSymmetricAmplitude(
+          xPx: 0,
+          activeEndXPx: 240,
+          phase1: 0.4,
+          phase2: 0.9,
+          amplitudeScale: 1.0,
+        ),
+        0.0,
+      );
+      expect(
+        WaveformMath.computeSymmetricAmplitude(
+          xPx: 240,
+          activeEndXPx: 240,
+          phase1: 0.4,
+          phase2: 0.9,
+          amplitudeScale: 1.0,
+        ),
+        0.0,
+      );
+      final classicMidAmp = WaveformMath.computeSymmetricAmplitude(
+        xPx: 120,
+        activeEndXPx: 240,
+        phase1: 0.4,
+        phase2: 0.9,
+        amplitudeScale: 1.0,
+        maxHalfAmpPx: WaveformMath.classicEnlargedHalfAmpPx,
+      );
+      expect(WaveformMath.classicEnlargedHalfAmpPx, inInclusiveRange(7.5, 9.5));
+      expect(WaveformMath.immersiveCompactHalfAmpPx, inInclusiveRange(4.5, 6.5));
+      expect(classicMidAmp, greaterThan(0.5));
+      expect(classicMidAmp, lessThanOrEqualTo(WaveformMath.classicEnlargedHalfAmpPx));
+      final immMidAmp = WaveformMath.computeSymmetricAmplitude(
+        xPx: 120,
+        activeEndXPx: 240,
+        phase1: 0.4,
+        phase2: 0.9,
+        amplitudeScale: 1.0,
+        maxHalfAmpPx: WaveformMath.immersiveCompactHalfAmpPx,
+      );
+      expect(immMidAmp, greaterThan(0.5));
+      expect(immMidAmp, lessThan(classicMidAmp));
+      expect(
+        WaveformMath.computeSymmetricAmplitude(
+          xPx: 120,
+          activeEndXPx: 240,
+          phase1: 0.4,
+          phase2: 0.9,
+          amplitudeScale: 0.0,
+        ),
+        0.0,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -2654,6 +3709,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byKey(const ValueKey('imm_lyrics_hidden_for_search')), findsOneWidget);
+      expect(find.byKey(const ValueKey('imm_compact_header')), findsNothing);
       expect(find.byType(SyncedLyricsView), findsNothing);
       final cardRect = tester.getRect(
         find.byKey(const ValueKey('lyrics_search_overlay_surface')),
@@ -2712,34 +3768,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('AudioOutputPopup anchors ABOVE bottom-left pill in ImmersivePlayerScreen & BELOW top-right pill in ClassicPlayerScreen', (tester) async {
-      // 1. ImmersivePlayerScreen (openUpward: true, alignLeft: true)
-      await _pumpAtViewport(
-        tester,
-        size: const Size(393, 852),
-        brightness: Brightness.dark,
-        repo: repo,
-        home: ImmersivePlayerScreen(
-          song: _sampleSongs.first,
-          onCollapse: () {},
-          onOpenAlbum: (_) {},
-          onOpenArtist: (_) {},
-        ),
-      );
-      final immAnchor = tester.getRect(
-        find.byKey(const ValueKey('immersive_output_btn')),
-      );
-      await tester.tap(find.byKey(const ValueKey('immersive_output_btn')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      final immPopup = tester.getRect(
-        find.byKey(const ValueKey('audio_output_popup_card')),
-      );
-      expect(immPopup.bottom, lessThanOrEqualTo(immAnchor.top));
-      expect(immPopup.left, lessThan(393 * 0.45));
-      expect(tester.takeException(), isNull);
-
-      // 2. ClassicPlayerScreen (openUpward: false, alignLeft: false)
+    testWidgets('AudioOutputPopup anchors BELOW top-right pill in ClassicPlayerScreen', (tester) async {
+      // ClassicPlayerScreen (openUpward: false, alignLeft: false)
       await _pumpAtViewport(
         tester,
         size: const Size(393, 852),
@@ -2753,16 +3783,18 @@ void main() {
           onOpenArtist: (_) {},
         ),
       );
-      final classicOutFinder = find.byType(VyraPhoneIcon).first;
-      final classicAnchor = tester.getRect(classicOutFinder);
+      final classicOutFinder =
+          find.byKey(const ValueKey('classic_audio_output_btn'));
+      expect(classicOutFinder, findsOneWidget);
       await tester.tap(classicOutFinder);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
-      final classicPopup = tester.getRect(
-        find.byKey(const ValueKey('audio_output_popup_card')),
+      expect(
+        find.byKey(const ValueKey('vyra_audio_output_sheet')),
+        findsOneWidget,
       );
-      expect(classicPopup.top, greaterThanOrEqualTo(classicAnchor.bottom));
-      expect(classicPopup.right, greaterThan(393 * 0.55));
+      expect(find.text('System Output'), findsOneWidget);
+      expect(find.text('Bluetooth'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

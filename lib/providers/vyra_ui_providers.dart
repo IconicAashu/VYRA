@@ -509,6 +509,54 @@ final hourlyPlaysProvider = FutureProvider<List<int>>((ref) async {
   return db.getHourlyPlays();
 });
 
+/// Selected time range for the Home `Pulse` Listening Intelligence Dashboard.
+class PulseRangeNotifier extends Notifier<PulseRange> {
+  @override
+  PulseRange build() => PulseRange.week;
+
+  void select(PulseRange range) => state = range;
+}
+
+final pulseRangeProvider = NotifierProvider<PulseRangeNotifier, PulseRange>(
+  PulseRangeNotifier.new,
+);
+
+/// Full real local Pulse analytics snapshot for the requested [PulseRange].
+final pulseSnapshotProvider =
+    FutureProvider.family<PulseSnapshot, PulseRange>((ref, range) async {
+  final songs = ref.watch(libraryProvider.select((s) => s.songs));
+  final dailyGoalMinutes = ref.watch(
+    vyraSettingsProvider.select((s) => s.dailyGoalMinutes),
+  );
+  final persistedBest = ref.watch(
+    vyraSettingsProvider.select((s) => s.bestStreakDays),
+  );
+  ref.watch(listeningStatsVersionProvider);
+  ref.watch(recentSongIdsProvider);
+
+  final db = ref.watch(vyraDatabaseProvider);
+  final settingsRepo = ref.watch(vyraSettingsRepoProvider);
+  final daily = await db.getAllDailyStats();
+  final songDaily = await db.getAllSongDailyStats();
+  final hourlyMs = await db.getHourlyListenedMs();
+  final sessionTimestamps = await db.getListeningSessionTimestamps();
+
+  final snapshot = PulseAnalyticsCalculator.buildSnapshot(
+    range: range,
+    dailyStats: daily,
+    songDailyStats: songDaily,
+    hourlyListenedMs: hourlyMs,
+    sessionTimestampsMs: sessionTimestamps,
+    librarySongs: songs,
+    dailyGoalMinutes: dailyGoalMinutes,
+    persistedBestStreakDays: persistedBest,
+  );
+  if (snapshot.bestStreakDays > persistedBest) {
+    await settingsRepo.saveBestStreakDays(snapshot.bestStreakDays);
+  }
+  return snapshot;
+});
+
 /// Persisted recent search queries (max 8).
 class RecentSearchesNotifier extends Notifier<List<String>> {
   @override
@@ -671,6 +719,40 @@ class AlbumColorOverridesNotifier extends Notifier<Map<String, int>> {
 final albumColorOverridesProvider =
     NotifierProvider<AlbumColorOverridesNotifier, Map<String, int>>(
   AlbumColorOverridesNotifier.new,
+);
+
+/// Isolated per-album custom cover overrides (`albumId -> absolute local file path`).
+/// NEVER mutates `artwork_cache_v2/` per-song embedded artwork files.
+class AlbumCustomCoversNotifier extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() =>
+      ref.watch(vyraSettingsRepoProvider).loadAlbumCustomCovers();
+
+  Future<void> setCoverPath(String albumId, String? path) async {
+    final prevPath = state[albumId];
+    final next = Map<String, String>.of(state);
+    if (path == null || path.trim().isEmpty) {
+      next.remove(albumId);
+    } else {
+      next[albumId] = path.trim();
+    }
+    state = next;
+    await ref.read(vyraSettingsRepoProvider).saveAlbumCustomCovers(next);
+    if (prevPath != null && prevPath.isNotEmpty && prevPath != path) {
+      try {
+        final f = File(prevPath);
+        PaintingBinding.instance.imageCache.evict(FileImage(f));
+        if (await f.exists() && prevPath.contains('custom_album_photos')) {
+          await f.delete();
+        }
+      } catch (_) {}
+    }
+  }
+}
+
+final albumCustomCoversProvider =
+    NotifierProvider<AlbumCustomCoversNotifier, Map<String, String>>(
+  AlbumCustomCoversNotifier.new,
 );
 
 /// Per-album subtle animated breathing hero cover toggle.

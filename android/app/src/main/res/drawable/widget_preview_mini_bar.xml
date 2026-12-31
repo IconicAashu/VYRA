@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="280dp"
+    android:height="68dp"
+    android:viewportWidth="280"
+    android:viewportHeight="68">
+    <path
+        android:fillColor="@color/vyra_widget_preview_card"
+        android:strokeColor="@color/vyra_widget_preview_rim"
+        android:strokeWidth="1.1"
+        android:pathData="M24,2 L256,2 Q278,2 278,24 L278,44 Q278,66 256,66 L24,66 Q2,66 2,44 L2,24 Q2,2 24,2 Z" />
+    <path
+        android:fillColor="#22FF3B30"
+        android:pathData="M24,2 L130,2 L110,66 L24,66 Q2,66 2,44 L2,24 Q2,2 24,2 Z" />
+    <!-- Cover -->
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M22,11 L46,11 Q57,11 57,22 L57,46 Q57,57 46,57 L22,57 Q11,57 11,46 L11,22 Q11,11 22,11 Z" />
+    <!-- Text skeleton -->
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M71,21 L148,21 Q151,21 151,24 Q151,27 148,27 L71,27 Q68,27 68,24 Q68,21 71,21 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_subtitle"
+        android:pathData="M71,33 L118,33 Q120,33 120,35.5 Q120,38 118,38 L71,38 Q68,38 68,35.5 Q68,33 71,33 Z" />
+    <!-- Progress -->
+    <path
+        android:fillColor="@color/vyra_widget_progress_track"
+        android:pathData="M70,46 L176,46 Q178,46 178,47.5 Q178,49 176,49 L70,49 Q68,49 68,47.5 Q68,46 70,46 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M70,46 L128,46 Q129.5,46 129.5,47.5 Q129.5,49 128,49 L70,49 Q68,49 68,47.5 Q68,46 70,46 Z" />
+    <!-- Play circle -->
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M210,16 A18,18 0 1,0 210,52 A18,18 0 1,0 210,16 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M206,27 L217.5,34 L206,41 Z" />
+    <!-- Next -->
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M244,27 L253,34 L244,41 Z M255,27 L258,27 L258,41 L255,41 Z" />
+</vector>

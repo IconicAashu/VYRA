@@ -19,6 +19,52 @@ class WaveformMath {
   static const double leftTaperPx = 28.0;
   static const double rightTaperPx = 32.0;
 
+  /// Previous compact Classic Player half-amplitude (`±6.0px`), reused inside
+  /// **Immersive Player** when `Wave progress bar` toggle is enabled.
+  static const double immersiveCompactHalfAmpPx = 6.0;
+
+  /// Slightly enlarged symmetric dual-side half-amplitude (`±8.5px`, ~17px total
+  /// ribbon band) used by **Classic Player** (always ON).
+  static const double classicEnlargedHalfAmpPx = 8.5;
+
+  /// Default alias retained for existing callers.
+  static const double maxSymmetricHalfAmpPx = classicEnlargedHalfAmpPx;
+
+  /// Computes symmetric half-amplitude in pixels at [xPx] (`>= 0`).
+  /// Pinch-tapers cleanly to `0.0` at `x = 0` AND `x = activeEndXPx`.
+  static double computeSymmetricAmplitude({
+    required double xPx,
+    required double activeEndXPx,
+    required double phase1,
+    required double phase2,
+    required double amplitudeScale,
+    double maxHalfAmpPx = maxSymmetricHalfAmpPx,
+    double leftTaperWidthPx = leftTaperPx,
+    double rightTaperWidthPx = rightTaperPx,
+    double wave1Px = wavelength1Px,
+    double wave2Px = wavelength2Px,
+  }) {
+    if (activeEndXPx <= 1.0 || amplitudeScale <= 0.001) return 0.0;
+    if (xPx <= 0.0 || xPx >= activeEndXPx) return 0.0;
+    const twoPi = math.pi * 2.0;
+    final leftTaper = smoothstep(
+      0.0,
+      math.min(leftTaperWidthPx, activeEndXPx * 0.35),
+      xPx,
+    );
+    final rightTaper = smoothstep(
+      0.0,
+      math.min(rightTaperWidthPx, activeEndXPx * 0.35),
+      activeEndXPx - xPx,
+    );
+    final envelope = leftTaper * rightTaper * amplitudeScale;
+    final carrier = (0.58 +
+            0.26 * math.sin((xPx / (wave1Px * 0.34)) * twoPi - phase1) +
+            0.16 * math.cos((xPx / (wave2Px * 0.28)) * twoPi + phase2))
+        .clamp(0.0, 1.0);
+    return carrier * envelope * maxHalfAmpPx;
+  }
+
   /// Hermite smoothstep interpolation clamped to `[0, 1]`.
   static double smoothstep(double edge0, double edge1, double x) {
     final denom = (edge1 - edge0).abs() < 1e-6 ? 1e-6 : (edge1 - edge0);
@@ -105,6 +151,7 @@ class _ClassicWaveformSeekbarState extends ConsumerState<ClassicWaveformSeekbar>
   double _phase2 = 0.0;
   Duration? _lastElapsed;
   bool _appResumed = true;
+  bool _disableAnimations = false;
 
   bool _isDragging = false;
   double _dragFraction = 0.0;
@@ -121,6 +168,12 @@ class _ClassicWaveformSeekbarState extends ConsumerState<ClassicWaveformSeekbar>
     );
     _ticker = createTicker(_onTick);
     vyraPlayerTransitioning.addListener(_syncTicker);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     _syncTicker();
   }
 
@@ -152,7 +205,8 @@ class _ClassicWaveformSeekbarState extends ConsumerState<ClassicWaveformSeekbar>
   }
 
   void _syncTicker() {
-    final shouldTick = widget.isPlayerVisible &&
+    final shouldTick = !_disableAnimations &&
+        widget.isPlayerVisible &&
         _appResumed &&
         !vyraPlayerTransitioning.value &&
         (widget.isPlaying || _amplitudeController.isAnimating);
@@ -261,17 +315,25 @@ class _ClassicWaveformSeekbarState extends ConsumerState<ClassicWaveformSeekbar>
               },
               onHorizontalDragCancel: () => setState(() => _isDragging = false),
               child: SizedBox(
-                height: 48,
+                height: 42,
                 width: width,
-                child: CustomPaint(
-                  painter: _DualRibbonWavePainter(
-                    progress: progress,
-                    phase1: _phase1,
-                    phase2: _phase2,
-                    amplitudeScale: ampScale,
-                    waveTintColor: waveTint,
-                    knobCoreColor: Color.lerp(widget.accentColor, Colors.white, 0.28)!,
-                    isDragging: _isDragging,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    key: const ValueKey('classic_symmetric_wave_paint'),
+                    painter: VyraSymmetricWavePainter(
+                      progress: progress,
+                      phase1: _phase1,
+                      phase2: _phase2,
+                      amplitudeScale: ampScale,
+                      waveTintColor: waveTint,
+                      centerlineColor: Colors.white.withValues(alpha: 0.92),
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
+                      knobCoreColor:
+                          Color.lerp(widget.accentColor, Colors.white, 0.28)!,
+                      knobBorderColor: Colors.white,
+                      isDragging: _isDragging,
+                      maxHalfAmpPx: WaveformMath.classicEnlargedHalfAmpPx,
+                    ),
                   ),
                 ),
               ),
@@ -337,8 +399,11 @@ class _ClassicWaveformSeekbarState extends ConsumerState<ClassicWaveformSeekbar>
   }
 }
 
-class _DualRibbonWavePainter extends CustomPainter {
-  const _DualRibbonWavePainter({
+/// Shared symmetric dual-side sound wave painter reused by BOTH
+/// **Classic Player** (`±8.5px`, always ON) and **Immersive Player** (`±6.0px`,
+/// gated by `immersiveWaveProgressEnabled`).
+class VyraSymmetricWavePainter extends CustomPainter {
+  const VyraSymmetricWavePainter({
     required this.progress,
     required this.phase1,
     required this.phase2,
@@ -346,6 +411,10 @@ class _DualRibbonWavePainter extends CustomPainter {
     required this.waveTintColor,
     required this.knobCoreColor,
     required this.isDragging,
+    this.maxHalfAmpPx = WaveformMath.classicEnlargedHalfAmpPx,
+    this.centerlineColor = const Color(0xEBFFFFFF),
+    this.inactiveTrackColor = const Color(0x38FFFFFF),
+    this.knobBorderColor = Colors.white,
   });
 
   final double progress;
@@ -353,162 +422,133 @@ class _DualRibbonWavePainter extends CustomPainter {
   final double phase2;
   final double amplitudeScale;
   final Color waveTintColor;
+  final Color centerlineColor;
+  final Color inactiveTrackColor;
   final Color knobCoreColor;
+  final Color knobBorderColor;
   final bool isDragging;
+  final double maxHalfAmpPx;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final baselineY = size.height - 14.0;
+    final centerY = size.height / 2.0;
     final activeX = (size.width * progress).clamp(0.0, size.width);
-    final maxWaveH = size.height - 20.0;
 
-    // 1. Unplayed baseline (4.0px, White 26%)
+    // 1. Calm thin unplayed centerline track (2.5px)
     canvas.drawLine(
-      Offset(activeX, baselineY),
-      Offset(size.width, baselineY),
+      Offset(activeX, centerY),
+      Offset(size.width, centerY),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.26)
-        ..strokeWidth = 4.0
+        ..color = inactiveTrackColor
+        ..strokeWidth = 2.5
         ..strokeCap = StrokeCap.round,
     );
 
-    // 2. Dual silk-ribbon waves (clipped strictly to activeX, faded smoothly at tiny progress to avoid vertical spike!)
+    // 2. Compact/enlarged symmetric dual-side sound wave mirrored ABOVE & BELOW `centerY`!
     final widthFade = WaveformMath.smoothstep(4.0, 26.0, activeX);
     final effectiveAmp = amplitudeScale * widthFade;
     if (activeX > 4.0 && effectiveAmp > 0.01) {
       canvas.save();
       canvas.clipRect(Rect.fromLTWH(0, 0, activeX, size.height));
-      const step = 3.0;
-      final p1 = Path()..moveTo(0, baselineY);
-      final p1Top = Path();
-      final p2 = Path()..moveTo(0, baselineY);
+      const step = 2.5;
+      final body = Path()..moveTo(0, centerY);
+      final topStroke = Path()..moveTo(0, centerY);
+      final botStroke = Path()..moveTo(0, centerY);
 
-      var first = true;
+      final bottomPoints = <Offset>[];
       for (double x = 0; x <= activeX; x += step) {
-        final (h1, h2) = WaveformMath.computeRibbonHeights(
+        final amp = WaveformMath.computeSymmetricAmplitude(
           xPx: x,
           activeEndXPx: activeX,
           phase1: phase1,
           phase2: phase2,
           amplitudeScale: effectiveAmp,
+          maxHalfAmpPx: maxHalfAmpPx,
         );
-        final y1 = baselineY - h1 * maxWaveH;
-        final y2 = baselineY - h2 * maxWaveH * 0.88;
-        p1.lineTo(x, y1);
-        p2.lineTo(x, y2);
-        if (first) {
-          p1Top.moveTo(x, y1);
-          first = false;
-        } else {
-          p1Top.lineTo(x, y1);
-        }
+        final yTop = centerY - amp;
+        final yBot = centerY + amp;
+        body.lineTo(x, yTop);
+        topStroke.lineTo(x, yTop);
+        botStroke.lineTo(x, yBot);
+        bottomPoints.add(Offset(x, yBot));
       }
-      p1
-        ..lineTo(activeX, baselineY)
-        ..close();
-      p2
-        ..lineTo(activeX, baselineY)
-        ..close();
+      body.lineTo(activeX, centerY);
+      topStroke.lineTo(activeX, centerY);
+      botStroke.lineTo(activeX, centerY);
+      for (var i = bottomPoints.length - 1; i >= 0; i--) {
+        body.lineTo(bottomPoints[i].dx, bottomPoints[i].dy);
+      }
+      body.close();
 
-      // Ribbon 2 (back silk fill — NO outline!)
+      // Soft translucent mirrored wave body
       canvas.drawPath(
-        p2,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              waveTintColor.withValues(alpha: 0.22),
-              waveTintColor.withValues(alpha: 0.40),
-            ],
-          ).createShader(Rect.fromLTWH(0, 0, activeX, baselineY)),
+        body,
+        Paint()..color = waveTintColor.withValues(alpha: 0.32),
       );
 
-      // Ribbon 1 (front luminous silk fill + ultra-soft 0.6px top sheen)
-      canvas.drawPath(
-        p1,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              waveTintColor.withValues(alpha: 0.32),
-              waveTintColor.withValues(alpha: 0.56),
-            ],
-          ).createShader(Rect.fromLTWH(0, 0, activeX, baselineY)),
-      );
-      canvas.drawPath(
-        p1Top,
-        Paint()
-          ..color = waveTintColor.withValues(alpha: 0.40)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.6
-          ..strokeCap = StrokeCap.round,
-      );
+      // Crisp symmetric top & bottom contour strokes (1.3px)
+      final contourPaint = Paint()
+        ..color = waveTintColor.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true;
+      canvas.drawPath(topStroke, contourPaint);
+      canvas.drawPath(botStroke, contourPaint);
       canvas.restore();
     }
 
-    // 3. Glowing played baseline (4.8px played + 9px soft halo @ 18%, clipped to playedRect!)
-    if (activeX > 1.5) {
-      canvas.save();
-      canvas.clipRect(Rect.fromLTWH(0, baselineY - 12, activeX, 24));
+    // 3. Crisp played centerline (2.6px)
+    if (activeX > 1.0) {
       canvas.drawLine(
-        Offset(0, baselineY),
-        Offset(activeX, baselineY),
+        Offset(0, centerY),
+        Offset(activeX, centerY),
         Paint()
-          ..color = waveTintColor.withValues(alpha: 0.18)
-          ..strokeWidth = 9.0
-          ..strokeCap = StrokeCap.round
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
-      );
-      canvas.drawLine(
-        Offset(0, baselineY),
-        Offset(activeX, baselineY),
-        Paint()
-          ..color = waveTintColor.withValues(alpha: 0.94)
-          ..strokeWidth = 4.8
+          ..color = centerlineColor
+          ..strokeWidth = 2.6
           ..strokeCap = StrokeCap.round,
       );
-      canvas.restore();
     }
 
-    // 4. Glowing ring-knob thumb (16px resting, 19px on drag)
-    final center = Offset(activeX, baselineY);
-    final outerRadius = (isDragging ? 19.0 : 16.0) / 2.0;
+    // 4. Refined circular thumb (`14px` resting, `17px` dragging) centered on `centerY`
+    final center = Offset(activeX, centerY);
+    final outerRadius = (isDragging ? 17.0 : 14.0) / 2.0;
 
-    // Soft radial outer halo (`16px` radius)
     canvas.drawCircle(
       center,
-      16.0,
+      13.0,
       Paint()
         ..shader = RadialGradient(
           colors: [
-            waveTintColor.withValues(alpha: isDragging ? 0.56 : 0.44),
+            waveTintColor.withValues(alpha: isDragging ? 0.48 : 0.34),
             Colors.transparent,
           ],
-        ).createShader(Rect.fromCircle(center: center, radius: 16.0)),
+        ).createShader(Rect.fromCircle(center: center, radius: 13.0)),
     );
 
-    // Bright harmonious inner core (NEVER dark muddy black!)
     canvas.drawCircle(center, outerRadius, Paint()..color = knobCoreColor);
-
-    // Crisp 2.8px pure white outer ring
     canvas.drawCircle(
       center,
       outerRadius,
       Paint()
-        ..color = Colors.white
+        ..color = knobBorderColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8,
+        ..strokeWidth = 2.4,
     );
   }
 
   @override
-  bool shouldRepaint(covariant _DualRibbonWavePainter old) =>
+  bool shouldRepaint(covariant VyraSymmetricWavePainter old) =>
       old.progress != progress ||
       old.phase1 != phase1 ||
       old.phase2 != phase2 ||
       old.amplitudeScale != amplitudeScale ||
       old.waveTintColor != waveTintColor ||
+      old.centerlineColor != centerlineColor ||
+      old.inactiveTrackColor != inactiveTrackColor ||
+      old.knobCoreColor != knobCoreColor ||
+      old.knobBorderColor != knobBorderColor ||
+      old.maxHalfAmpPx != maxHalfAmpPx ||
       old.isDragging != isDragging;
 }

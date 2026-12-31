@@ -73,7 +73,7 @@ class VyraBackupService {
 
   static const int currentSchemaVersion = 2;
   static const String appTag = 'VYRA';
-  static const String currentAppVersion = '5.0.0';
+  static const String currentAppVersion = '5.1.0';
 
   static String suggestedFileName([DateTime? now]) {
     final dt = now ?? DateTime.now();
@@ -239,6 +239,36 @@ class VyraBackupService {
             },
           )
           .toList(growable: false),
+      'pulseMeta': {
+        'dailyGoalMinutes': settingsRepo.loadDailyGoalMinutes(),
+        'bestStreakDays': settingsRepo.loadBestStreakDays(),
+        'hourlySeconds': List<int>.generate(24, (h) {
+          for (final r in hourlyPlays) {
+            if (((r['hour'] as num?)?.toInt() ?? -1) == h) {
+              return (((r['listened_ms'] as num?)?.toInt() ?? 0) ~/ 1000);
+            }
+          }
+          return 0;
+        }),
+        'summaryTotals': {
+          'totalSeconds': dailyStats.fold<int>(
+            0,
+            (s, d) => s + (d.totalListenedMs ~/ 1000),
+          ),
+          'totalPlays': dailyStats.fold<int>(
+            0,
+            (s, d) => s + d.songsPlayedCount,
+          ),
+          'totalCompleted': songDailyStats.fold<int>(
+            0,
+            (s, d) => s + d.completedCount,
+          ),
+          'totalSkips': songDailyStats.fold<int>(
+            0,
+            (s, d) => s + d.skipCount,
+          ),
+        },
+      },
       'songTagOverrides': overridesJson,
       'settings': settingsRepo.exportPreferencesJson(),
       'equalizer': settingsRepo.loadEqualizer().toJson(),
@@ -302,7 +332,7 @@ class VyraBackupService {
           .length;
       return ParsedBackupSummary(
         schemaVersion: 2,
-        appVersion: (root['appVersion'] as String?) ?? '5.0.0',
+        appVersion: (root['appVersion'] as String?) ?? '5.1.0',
         createdAtIso: (root['createdAtIso'] as String?) ?? '',
         playlistCount: pls.length,
         favoriteCount: favs.length,
@@ -572,6 +602,20 @@ class VyraBackupService {
             album: ov['album'] as String?,
             genre: ov['genre'] as String?,
           ));
+        }
+      }
+
+      // Optional Pulse tracking metadata (backward-compatible with older backups)
+      if (root['pulseMeta'] is Map) {
+        final pm =
+            (root['pulseMeta'] as Map).map((k, v) => MapEntry(k.toString(), v));
+        if (pm['dailyGoalMinutes'] is num) {
+          await settingsRepo
+              .saveDailyGoalMinutes((pm['dailyGoalMinutes'] as num).toInt());
+        }
+        if (pm['bestStreakDays'] is num) {
+          await settingsRepo
+              .saveBestStreakDays((pm['bestStreakDays'] as num).toInt());
         }
       }
 

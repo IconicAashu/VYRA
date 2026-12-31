@@ -141,7 +141,7 @@ void main() {
       final decoded = jsonDecode(exportedJson) as Map<String, Object?>;
       expect(decoded['app'], 'VYRA');
       expect(decoded['schemaVersion'], 2);
-      expect(decoded['appVersion'], '5.0.0');
+      expect(decoded['appVersion'], '5.1.0');
 
       final summary = VyraBackupService.parseAndValidate(exportedJson);
       expect(summary.schemaVersion, 2);
@@ -320,7 +320,7 @@ void main() {
     testWidgets('showImportConfirmDialog renders cleanly in Light & Dark with zero overflow', (tester) async {
       final summary = ParsedBackupSummary(
         schemaVersion: 2,
-        appVersion: '5.0.0',
+        appVersion: '5.1.0',
         createdAtIso: '2026-12-29T16:10:00.000',
         playlistCount: 4,
         favoriteCount: 28,

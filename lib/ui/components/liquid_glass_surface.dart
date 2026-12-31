@@ -39,12 +39,12 @@ class LiquidGlassSurface extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final resolvedTint = tintColor ??
         (isDark
-            ? const Color(0xFF1F1F25).withValues(alpha: 0.78)
-            : const Color(0xFFFFFFFF).withValues(alpha: 0.84));
+            ? const Color(0xFF1B1B23).withValues(alpha: 0.86)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.88));
     final resolvedBorder = borderColor ??
         (isDark
-            ? Colors.white.withValues(alpha: 0.20)
-            : Colors.black.withValues(alpha: 0.08));
+            ? Colors.white.withValues(alpha: 0.08)
+            : Colors.black.withValues(alpha: 0.04));
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -97,14 +97,6 @@ class LiquidGlassSurface extends StatelessWidget {
         border: Border.all(
           color: resolvedBorder,
           width: borderWidth,
-        ),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: isDark ? 0.10 : 0.45),
-            Colors.transparent,
-          ],
         ),
       ),
       child: child,

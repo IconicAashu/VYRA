@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +11,7 @@ import '../../ui/components/vyra_dividers.dart';
 import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../root/pinned_settings_gear.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({
@@ -39,17 +38,14 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen>
-    with
-        SingleTickerProviderStateMixin,
-        WidgetsBindingObserver,
-        AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
   final _scrollController = ScrollController();
   final _textController = TextEditingController();
   final _focusNode = FocusNode();
   final _dockProgress = ValueNotifier<double>(0.0);
-  late final AnimationController _ringController;
+  final _isFocused = ValueNotifier<bool>(false);
 
   bool _isScrolled = false;
   double _lastOffset = 0;
@@ -58,21 +54,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScroll);
-    _ringController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3600),
-    )..repeat();
+    _focusNode.addListener(_handleFocusChange);
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      if (!_ringController.isAnimating) unawaited(_ringController.repeat());
-    } else {
-      _ringController.stop();
-    }
+  void _handleFocusChange() {
+    _isFocused.value = _focusNode.hasFocus;
   }
 
   void _handleScroll() {
@@ -125,13 +112,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _textController.dispose();
+    _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _dockProgress.dispose();
-    _ringController.dispose();
+    _isFocused.dispose();
     super.dispose();
   }
 
@@ -159,7 +146,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
         recentQueries.isNotEmpty || recentArtistEntries.isNotEmpty;
     final topPad = MediaQuery.paddingOf(context).top;
     final hasQuery = query.trim().isNotEmpty;
-    final canScroll = hasQuery || hasRecents;
+    final hasResults = results.songs.isNotEmpty ||
+        results.albums.isNotEmpty ||
+        results.artists.isNotEmpty ||
+        results.folders.isNotEmpty;
+    final canScroll = hasQuery && hasResults;
     if (_canScroll != canScroll) {
       _canScroll = canScroll;
       if (!canScroll) {
@@ -189,93 +180,96 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
 
     final textScale =
         MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.4);
-    final topHeaderHeight = topPad + 156 + (textScale - 1.0) * 16;
+    final topHeaderHeight =
+        topPad +
+            VyraTabLayout.tabHeaderTopOffset +
+            110 +
+            (textScale - 1.0) * 14;
     final pressHighlight =
-        isDark ? const Color(0xFF222228) : const Color(0xFFEFEFF4);
+        isDark ? const Color(0xFF141419) : const Color(0xFFEFEFF4);
 
     return Stack(
       children: [
         // Scrollable body
         CustomScrollView(
           controller: _scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(550),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: canScroll
-              ? const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                )
+              ? vyraScrollPhysics
               : const NeverScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
               child: SizedBox(height: topHeaderHeight),
             ),
 
-            // Exact 5 Horizontal Filter Chips: ALL, SONGS · X, ALBUMS · X, ARTISTS · X, FOLDERS · X
-            if (hasQuery)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: SizedBox(
-                    height: 40,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        _FilterChipPill(
-                          label: 'ALL',
-                          selected: filter == VyraSearchFilter.all,
-                          onTap: () => ref
-                              .read(searchFilterProvider.notifier)
-                              .select(VyraSearchFilter.all),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChipPill(
-                          label: 'SONGS · ${results.songs.length}',
-                          selected: filter == VyraSearchFilter.songs,
-                          onTap: () => ref
-                              .read(searchFilterProvider.notifier)
-                              .select(VyraSearchFilter.songs),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChipPill(
-                          label: 'ALBUMS · ${results.albums.length}',
-                          selected: filter == VyraSearchFilter.albums,
-                          onTap: () => ref
-                              .read(searchFilterProvider.notifier)
-                              .select(VyraSearchFilter.albums),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChipPill(
-                          label: 'ARTISTS · ${results.artists.length}',
-                          selected: filter == VyraSearchFilter.artists,
-                          onTap: () => ref
-                              .read(searchFilterProvider.notifier)
-                              .select(VyraSearchFilter.artists),
-                        ),
-                        const SizedBox(width: 8),
-                        _FilterChipPill(
-                          label: 'FOLDERS · ${results.folders.length}',
-                          selected: filter == VyraSearchFilter.folders,
-                          onTap: () => ref
-                              .read(searchFilterProvider.notifier)
-                              .select(VyraSearchFilter.folders),
-                        ),
-                      ],
-                    ),
+            // Compact Scope Filter Pills: All · Songs · Albums · Artists (always clean & visible)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      _FilterChipPill(
+                        label: 'All',
+                        selected: filter == VyraSearchFilter.all,
+                        onTap: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(VyraSearchFilter.all),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        label: hasQuery
+                            ? 'Songs · ${results.songs.length}'
+                            : 'Songs',
+                        selected: filter == VyraSearchFilter.songs,
+                        onTap: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(VyraSearchFilter.songs),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        label: hasQuery
+                            ? 'Albums · ${results.albums.length}'
+                            : 'Albums',
+                        selected: filter == VyraSearchFilter.albums,
+                        onTap: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(VyraSearchFilter.albums),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        label: hasQuery
+                            ? 'Artists · ${results.artists.length}'
+                            : 'Artists',
+                        selected: filter == VyraSearchFilter.artists,
+                        onTap: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(VyraSearchFilter.artists),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            ),
 
             if (!hasQuery && !hasRecents)
               const SliverFillRemaining(
                 hasScrollBody: false,
-                child: _FindYourSoundEmptyState(),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(24, 0, 24, 150),
+                  child: _FindYourSoundEmptyState(),
+                ),
               )
             else if (!hasQuery && hasRecents) ...[
               if (recentQueries.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -283,15 +277,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                           children: [
                             Expanded(
                               child: Text(
-                                'Recent searches',
+                                'RECENT',
                                 style: TextStyle(
-                                  color: tokens.textPrimary,
-                                  fontSize: 17,
+                                  color: tokens.textMuted,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.0,
                                 ),
                               ),
                             ),
                             TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 28),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                              ),
                               onPressed: () {
                                 ref
                                     .read(recentSearchesProvider.notifier)
@@ -303,71 +305,74 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                               child: Text(
                                 'Clear',
                                 style: TextStyle(
-                                  color: tokens.accent,
-                                  fontSize: 13.5,
+                                  color: tokens.textSecondary,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: recentQueries.map((q) {
-                            return GestureDetector(
-                              onTap: () {
-                                _textController.text = q;
-                                _textController.selection =
-                                    TextSelection.fromPosition(
-                                  TextPosition(offset: q.length),
-                                );
-                                ref
-                                    .read(searchQueryProvider.notifier)
-                                    .setQuery(q);
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF252236)
-                                      : const Color(0xFFEEEAFA),
-                                  borderRadius: BorderRadius.circular(50),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.schedule_rounded,
-                                      size: 14,
-                                      color: tokens.textMuted,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 180,
-                                      ),
-                                      child: Text(
-                                        q,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: tokens.textPrimary,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                        const SizedBox(height: 2),
+                        for (final q in recentQueries.take(5))
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            highlightColor: pressHighlight,
+                            splashColor: pressHighlight,
+                            onTap: () {
+                              _textController.text = q;
+                              _textController.selection =
+                                  TextSelection.fromPosition(
+                                TextPosition(offset: q.length),
+                              );
+                              ref
+                                  .read(searchQueryProvider.notifier)
+                                  .setQuery(q);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 10,
                               ),
-                            );
-                          }).toList(),
-                        ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.schedule_rounded,
+                                    size: 17,
+                                    color: tokens.textMuted,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      q,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: tokens.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => ref
+                                        .read(recentSearchesProvider.notifier)
+                                        .remove(q),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 16,
+                                        color: tokens.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -816,7 +821,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
 
             SliverToBoxAdapter(
               child: SizedBox(
-                height: MediaQuery.paddingOf(context).bottom + 176,
+                height: MediaQuery.paddingOf(context).bottom +
+                    VyraTabLayout.scrollBottomClearance,
               ),
             ),
           ],
@@ -827,10 +833,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
           valueListenable: _dockProgress,
           builder: (context, t, _) {
             final hasBack = widget.onBack != null;
-            final barTop = lerpDouble(topPad + 98, topPad + 7, t)!;
+            final barTop = lerpDouble(
+              topPad + VyraTabLayout.tabHeaderTopOffset + 44,
+              topPad + 7,
+              t,
+            )!;
             final barLeft = hasBack ? lerpDouble(16.0, 68.0, t)! : 16.0;
             final barRight = hasBack ? 16.0 : lerpDouble(16.0, 68.0, t)!;
-            final scrimH = lerpDouble(topPad + 162, topPad + 68, t)!;
+            final scrimH = lerpDouble(
+              topPad + VyraTabLayout.tabHeaderTopOffset + 104,
+              topPad + 64,
+              t,
+            )!;
             final titleOpacity = (1.0 - t * 1.4).clamp(0.0, 1.0);
             final titleShiftY = -16.0 * t;
 
@@ -913,7 +927,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                 // "Search" title gliding up & fading out
                 if (titleOpacity > 0.01)
                   Positioned(
-                    top: topPad + 54 + titleShiftY,
+                    top: topPad + VyraTabLayout.tabHeaderTopOffset + titleShiftY,
                     left: 16,
                     child: IgnorePointer(
                       child: Opacity(
@@ -922,130 +936,134 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
                           'Search',
                           style: TextStyle(
                             color: tokens.textPrimary,
-                            fontSize: 30,
+                            fontSize: 28,
                             fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.6,
                           ),
                         ),
                       ),
                     ),
                   ),
 
-                // Elevated 50px Pill Search Bar interpolating cleanly beside back/settings pill
+                // Upgraded 52px Capsule Search Bar with smooth focus rim animation
                 Positioned(
                   key: const ValueKey('search_docking_bar'),
                   top: barTop,
                   left: barLeft,
                   right: barRight,
-                  height: 50,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1C1C22) : Colors.white,
-                      borderRadius: BorderRadius.circular(25),
-                      border: Border.all(
+                  height: 52,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _isFocused,
+                    builder: (_, focused, _) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
                         color: isDark
-                            ? Colors.white.withValues(alpha: 0.12)
-                            : Colors.black.withValues(alpha: 0.08),
-                        width: 0.7,
+                            ? (focused
+                                ? const Color(0xFF101015)
+                                : const Color(0xFF0B0B0E))
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: isDark
+                              ? (focused
+                                  ? const Color(0x52FFFFFF)
+                                  : const Color(0x22FFFFFF))
+                              : (focused
+                                  ? const Color(0x38141416)
+                                  : const Color(0x0E141416)),
+                          width: 1.0,
+                        ),
+                        boxShadow: isDark
+                            ? (focused
+                                ? const [
+                                    BoxShadow(
+                                      color: Color(0x18FFFFFF),
+                                      blurRadius: 16,
+                                      spreadRadius: -2,
+                                    ),
+                                  ]
+                                : null)
+                            : tokens.softCardShadow,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: isDark ? 0.34 : 0.08,
+                      padding: const EdgeInsets.only(left: 16, right: 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: focused
+                                ? tokens.textPrimary
+                                : tokens.textSecondary,
                           ),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    padding: const EdgeInsets.only(left: 8, right: 9),
-                    child: Row(
-                      children: [
-                        // Leading 34×34 rotating iridescent rainbow sweep-gradient ring
-                        SizedBox(
-                          width: 34,
-                          height: 34,
-                          child: AnimatedBuilder(
-                            animation: _ringController,
-                            builder: (context, child) {
-                              return CustomPaint(
-                                painter: _IridescentRingPainter(
-                                  angle: _ringController.value * 2 * math.pi,
-                                  innerColor: isDark
-                                      ? const Color(0xFF1C1C22)
-                                      : Colors.white,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _textController,
+                              focusNode: _focusNode,
+                              textInputAction: TextInputAction.search,
+                              onChanged: (v) => ref
+                                  .read(searchQueryProvider.notifier)
+                                  .setQuery(v),
+                              onSubmitted: (v) => ref
+                                  .read(recentSearchesProvider.notifier)
+                                  .add(v),
+                              style: TextStyle(
+                                color: tokens.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                decoration: TextDecoration.none,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
+                                hintText: 'Search songs, albums, artists',
+                                hintStyle: TextStyle(
+                                  color: tokens.textMuted,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
                                 ),
-                                child: child,
-                              );
-                            },
-                            child: Center(
-                              child: Icon(
-                                Icons.search_rounded,
-                                size: 18,
-                                color: tokens.textPrimary,
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _textController,
-                            focusNode: _focusNode,
-                            textInputAction: TextInputAction.search,
-                            onChanged: (v) => ref
-                                .read(searchQueryProvider.notifier)
-                                .setQuery(v),
-                            onSubmitted: (v) =>
-                                ref.read(recentSearchesProvider.notifier).add(v),
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              hintText: 'SONGS, ALBUMS AND ARTISTS',
-                              hintStyle: TextStyle(
-                                color: isDark
-                                    ? tokens.textMuted
-                                    : const Color(0xFF7A7A84),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.6,
+                          // Animated circular ✕ clear button
+                          AnimatedScale(
+                            scale: hasQuery ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutBack,
+                            child: GestureDetector(
+                              key: const ValueKey('search_clear_button'),
+                              onTap: () {
+                                _textController.clear();
+                                ref.read(searchQueryProvider.notifier).clear();
+                              },
+                              child: Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isDark
+                                      ? const Color(0xFF1A1A22)
+                                      : const Color(0xFFEAE9E4),
+                                  border: Border.all(
+                                    color: tokens.divider,
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: tokens.textPrimary,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        // Animated 26×26 circular ✕ clear button
-                        AnimatedScale(
-                          scale: hasQuery ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutBack,
-                          child: GestureDetector(
-                            onTap: () {
-                              _textController.clear();
-                              ref.read(searchQueryProvider.notifier).clear();
-                            },
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isDark
-                                    ? const Color(0xFF32323A)
-                                    : const Color(0xFFD8D8E0),
-                              ),
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 15,
-                                color: tokens.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1058,51 +1076,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
   }
 }
 
-class _IridescentRingPainter extends CustomPainter {
-  const _IridescentRingPainter({
-    required this.angle,
-    required this.innerColor,
-  });
-
-  final double angle;
-  final Color innerColor;
-
-  static const _colors = [
-    Color(0xFF22D3EE), // Cyan
-    Color(0xFF3B82F6), // Blue
-    Color(0xFF8B5CF6), // Violet
-    Color(0xFFEC4899), // Pink
-    Color(0xFFF43F5E), // Magenta
-    Color(0xFF22D3EE), // Back to Cyan
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final center = size.center(Offset.zero);
-    final ringPaint = Paint()
-      ..shader = SweepGradient(
-        colors: _colors,
-        transform: GradientRotation(angle),
-      ).createShader(rect)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6;
-
-    canvas.drawCircle(center, size.shortestSide / 2 - 1.6, ringPaint);
-    canvas.drawCircle(
-      center,
-      size.shortestSide / 2 - 3.0,
-      Paint()..color = innerColor,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _IridescentRingPainter oldDelegate) =>
-      oldDelegate.angle != angle || oldDelegate.innerColor != innerColor;
-}
-
-/// Wide horizontal diffused cool-silver radial aura fading smoothly into pure
-/// `#FFFFFF` (or `#0A0A0D` in Dark Mode) with centered `84×84` floating circle.
 class _FindYourSoundEmptyState extends StatelessWidget {
   const _FindYourSoundEmptyState();
 
@@ -1111,89 +1084,69 @@ class _FindYourSoundEmptyState extends StatelessWidget {
     final tokens = VyraTheme.of(context);
     final isDark = tokens.isDark;
 
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        // Wide soft horizontal cool-silver ambient radial aura
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 100),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: Alignment.center,
-                    radius: 0.72,
-                    colors: [
-                      isDark
-                          ? const Color(0xFF3E4454).withValues(alpha: 0.36)
-                          : const Color(0xFFD9DCDF).withValues(alpha: 0.62),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 78,
+            height: 78,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isDark ? const Color(0xFF0C0C10) : Colors.white,
+              border: Border.all(
+                color: isDark
+                    ? const Color(0x22FFFFFF)
+                    : const Color(0x10141416),
+                width: 1.0,
               ),
+              boxShadow: isDark
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x22FFFFFF),
+                        blurRadius: 28,
+                        spreadRadius: -14,
+                      ),
+                    ]
+                  : const [
+                      BoxShadow(
+                        color: Color(0x0E141416),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+            ),
+            child: Icon(
+              Icons.album_outlined,
+              size: 32,
+              color: tokens.textPrimary,
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 100),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 84×84 elevated floating white circle
-              Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isDark ? const Color(0xFF1F1F26) : Colors.white,
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : Colors.black.withValues(alpha: 0.05),
-                    width: 0.7,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.48 : 0.10,
-                      ),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  Icons.search_rounded,
-                  size: 36,
-                  color: tokens.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'Find your sound',
-                style: TextStyle(
-                  color: tokens.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Songs, albums and artists,\nall on your phone.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: isDark ? tokens.textMuted : const Color(0xFF7A7A84),
-                  fontSize: 14.5,
-                  height: 1.4,
-                ),
-              ),
-            ],
+          const SizedBox(height: 18),
+          Text(
+            'Find tracks in your library',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: tokens.textPrimary,
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+              decoration: TextDecoration.none,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(height: 6),
+          Text(
+            'Type a title, album, or artist name',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: tokens.textMuted,
+              fontSize: 13.5,
+              height: 1.4,
+              decoration: TextDecoration.none,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1217,16 +1170,19 @@ class _FilterChipPill extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: selected
-              ? (isDark ? const Color(0xFF2C2C34) : const Color(0xFFE5E5EB))
-              : (isDark ? const Color(0xFF16161B) : Colors.white),
-          borderRadius: BorderRadius.circular(50),
+              ? (isDark ? Colors.white : const Color(0xFF141416))
+              : (isDark ? const Color(0xFF0C0C10) : const Color(0xFFEAE9E4)),
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: selected
                 ? Colors.transparent
-                : (isDark ? const Color(0xFF2A2A32) : const Color(0xFFDEDEE4)),
+                : (isDark
+                    ? const Color(0x1CFFFFFF)
+                    : const Color(0x0E141416)),
             width: 1.0,
           ),
         ),
@@ -1234,11 +1190,14 @@ class _FilterChipPill extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: selected ? tokens.textPrimary : tokens.textMuted,
-              fontSize: 12,
+              color: selected
+                  ? (isDark ? Colors.black : Colors.white)
+                  : tokens.textSecondary,
+              fontSize: 12.5,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              letterSpacing: 0.4,
+              letterSpacing: 0.2,
               fontFeatures: VyraTheme.tabularFigures,
+              decoration: TextDecoration.none,
             ),
           ),
         ),

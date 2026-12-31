@@ -11,7 +11,6 @@ import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/liquid_glass_surface.dart';
 import '../../ui/components/vyra_artwork_image.dart';
-import '../../ui/components/vyra_audio_output_icons.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_player_icons.dart';
 import '../../ui/components/vyra_press_scale.dart';
@@ -21,7 +20,7 @@ import '../lyrics/lyric_romanizer.dart';
 import '../lyrics/lyrics_repository.dart';
 import '../lyrics/lyrics_search_overlay_card.dart';
 import '../lyrics/synced_lyrics_view.dart';
-import 'audio_output_popup.dart';
+import 'audio_output_sheet.dart';
 import 'classic_waveform_seekbar.dart';
 import 'player_ambient_backdrop.dart';
 import 'player_more_menu.dart';
@@ -65,10 +64,9 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
   bool _translated = false;
   List<String>? _translatedLines;
   bool _showSearchOverlay = false;
-  bool _hasExternalOutput = false;
-  final _classicOutputButtonKey = GlobalKey();
+  bool _lyricsControlsVisible = true;
+  Timer? _lyricsHideTimer;
   final _mainMoreBtnKey = GlobalKey();
-  final _lyricsMoreBtnKey = GlobalKey();
 
   late final AnimationController _morphController;
   late final AnimationController _coverScaleController;
@@ -89,21 +87,6 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
       value: 1.0,
     );
     _ensureLyrics();
-    _refreshOutputIcon();
-  }
-
-  Future<void> _refreshOutputIcon() async {
-    final devices =
-        await ref.read(vyraPlatformBridgeProvider).getAudioOutputDevices();
-    if (!mounted) return;
-    final hasExt = devices.any(
-      (d) =>
-          (d['type'] == 'bluetooth' || d['type'] == 'wired') &&
-          d['isActive'] == true,
-    );
-    if (hasExt != _hasExternalOutput) {
-      setState(() => _hasExternalOutput = hasExt);
-    }
   }
 
   void _syncCoverBreathScale(bool isPlaying) {
@@ -121,7 +104,14 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
 
   void _setSubView(_PlayerSubView next) {
     if (_subView == next) return;
-    setState(() => _subView = next);
+    _lyricsHideTimer?.cancel();
+    setState(() {
+      _subView = next;
+      _lyricsControlsVisible = true;
+    });
+    if (next == _PlayerSubView.lyrics && !_showSearchOverlay) {
+      _scheduleLyricsAutoHide();
+    }
     widget.onSubViewActiveChanged?.call(next != _PlayerSubView.main);
     final target = next == _PlayerSubView.main ? 0.0 : 1.0;
     final sim = SpringSimulation(
@@ -131,6 +121,27 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
       0.0,
     );
     _morphController.animateWith(sim);
+  }
+
+  void _scheduleLyricsAutoHide() {
+    _lyricsHideTimer?.cancel();
+    if (_subView != _PlayerSubView.lyrics || _showSearchOverlay) return;
+    _lyricsHideTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted ||
+          _subView != _PlayerSubView.lyrics ||
+          _showSearchOverlay) {
+        return;
+      }
+      setState(() => _lyricsControlsVisible = false);
+    });
+  }
+
+  void _revealLyricsControls() {
+    if (_subView != _PlayerSubView.lyrics) return;
+    if (!_lyricsControlsVisible && mounted) {
+      setState(() => _lyricsControlsVisible = true);
+    }
+    _scheduleLyricsAutoHide();
   }
 
   @override
@@ -171,6 +182,7 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
 
   @override
   void dispose() {
+    _lyricsHideTimer?.cancel();
     _morphController.dispose();
     _coverScaleController.dispose();
     super.dispose();
@@ -369,7 +381,13 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
     final isQueue = _subView == _PlayerSubView.queue;
     final isEq = _subView == _PlayerSubView.eq;
     final isMain = _subView == _PlayerSubView.main;
-    final showBottomControls = isMain || isLyrics || isQueue;
+    final showBottomControls =
+        isMain || isQueue || (isLyrics && _lyricsControlsVisible);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final lyricsCtrlAnimDur =
+        disableAnimations ? Duration.zero : const Duration(milliseconds: 300);
+    final glassTintColor =
+        palette != null ? Color(palette.primaryArgb) : null;
 
     return PopScope(
       canPop: isMain,
@@ -457,13 +475,28 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                             onTap: () =>
                                                 _toggleRomanization(lyrics),
                                           ),
+                                          Container(
+                                            key: const ValueKey('classic_pill_div_lyrics_1'),
+                                            width: 1.0,
+                                            height: 16.0,
+                                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                                            color: const Color.fromRGBO(255, 255, 255, 0.22),
+                                          ),
                                           _HeaderIconBtn(
                                             icon: Icons.translate_rounded,
                                             active: _translated,
                                             onTap: () =>
                                                 _toggleTranslation(lyrics),
                                           ),
+                                          Container(
+                                            key: const ValueKey('classic_pill_div_lyrics_2'),
+                                            width: 1.0,
+                                            height: 16.0,
+                                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                                            color: const Color.fromRGBO(255, 255, 255, 0.22),
+                                          ),
                                           // RED-MARKED 3rd SLOT: Search Lyrics 🔍 opens LyricsSearchOverlayCard!
+                                          // Note: `⋮` three-dot is intentionally omitted in Lyrics mode (`[ABC | 文A | Q]`).
                                           _HeaderIconBtn(
                                             key: const ValueKey('classic_lyrics_search_btn'),
                                             icon: Icons.search_rounded,
@@ -474,33 +507,17 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                                 type: 'click',
                                                 enabled: hapticsEnabled,
                                               );
-                                              setState(
-                                                () => _showSearchOverlay =
-                                                    !_showSearchOverlay,
-                                              );
+                                              setState(() {
+                                                _showSearchOverlay =
+                                                    !_showSearchOverlay;
+                                                _lyricsControlsVisible = true;
+                                              });
+                                              if (_showSearchOverlay) {
+                                                _lyricsHideTimer?.cancel();
+                                              } else {
+                                                _scheduleLyricsAutoHide();
+                                              }
                                             },
-                                          ),
-                                          Container(
-                                            key: _lyricsMoreBtnKey,
-                                            child: _HeaderIconBtn(
-                                              icon: Icons.more_vert_rounded,
-                                              onTap: () => showPlayerMoreMenu(
-                                                context: context,
-                                                ref: ref,
-                                                song: song,
-                                                anchorPosition: _anchorFromKey(
-                                                  _lyricsMoreBtnKey,
-                                                ),
-                                                onShowAlbum: () {
-                                                  widget.onCollapse();
-                                                  widget.onOpenAlbum(song.albumId);
-                                                },
-                                                onShowArtist: () {
-                                                  widget.onCollapse();
-                                                  widget.onOpenArtist(song.artist);
-                                                },
-                                              ),
-                                            ),
                                           ),
                                         ],
                                       )
@@ -508,77 +525,6 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                         key: const ValueKey('main_capsule'),
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Container(
-                                            key: _classicOutputButtonKey,
-                                            child: SizedBox(
-                                              width: 42,
-                                              height: 42,
-                                              child: GestureDetector(
-                                                behavior: HitTestBehavior.opaque,
-                                                onTap: () async {
-                                                  final picked =
-                                                      await showAudioOutputPopup(
-                                                    context: context,
-                                                    ref: ref,
-                                                    anchorKey:
-                                                        _classicOutputButtonKey,
-                                                    openUpward: false,
-                                                    alignLeft: false,
-                                                  );
-                                                  if (!mounted) return;
-                                                  if (picked != null) {
-                                                    setState(
-                                                      () => _hasExternalOutput =
-                                                          picked == 'bluetooth' ||
-                                                              picked == 'wired',
-                                                    );
-                                                  } else {
-                                                    await _refreshOutputIcon();
-                                                  }
-                                                },
-                                                child: Center(
-                                                  child: AnimatedSwitcher(
-                                                    duration: const Duration(
-                                                      milliseconds: 200,
-                                                    ),
-                                                    transitionBuilder:
-                                                        (child, anim) =>
-                                                            FadeTransition(
-                                                      opacity: anim,
-                                                      child: ScaleTransition(
-                                                        scale: Tween<double>(
-                                                          begin: 0.75,
-                                                          end: 1.0,
-                                                        ).animate(anim),
-                                                        child: child,
-                                                      ),
-                                                    ),
-                                                    child: _hasExternalOutput
-                                                        ? VyraEarbudsIcon(
-                                                            key: const ValueKey(
-                                                              'output_earbuds',
-                                                            ),
-                                                            size: 21,
-                                                            color: Colors.white
-                                                                .withValues(
-                                                              alpha: 0.94,
-                                                            ),
-                                                          )
-                                                        : VyraPhoneIcon(
-                                                            key: const ValueKey(
-                                                              'output_phone',
-                                                            ),
-                                                            size: 20,
-                                                            color: Colors.white
-                                                                .withValues(
-                                                              alpha: 0.94,
-                                                            ),
-                                                          ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
                                           _HeaderIconWidgetBtn(
                                             key: const ValueKey('classic_eq_btn'),
                                             active: isEq,
@@ -594,6 +540,13 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                                 alpha: isEq ? 1.0 : 0.92,
                                               ),
                                             ),
+                                          ),
+                                          Container(
+                                            key: const ValueKey('classic_pill_div_main'),
+                                            width: 1.0,
+                                            height: 16.0,
+                                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                                            color: const Color.fromRGBO(255, 255, 255, 0.22),
                                           ),
                                           Container(
                                             key: _mainMoreBtnKey,
@@ -614,6 +567,12 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                                   widget.onCollapse();
                                                   widget.onOpenArtist(song.artist);
                                                 },
+                                                onOpenEqualizer: () =>
+                                                    _setSubView(
+                                                  _PlayerSubView.eq,
+                                                ),
+                                                forceDark: true,
+                                                tintColor: glassTintColor,
                                               ),
                                             ),
                                           ),
@@ -691,8 +650,9 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
 
                             // Staggered pure-GPU crossfades (ZERO cover/text collision!)
                             final metaAlpha = (1.0 - m / 0.22).clamp(0.0, 1.0);
-                            final compactHeaderAlpha =
-                                ((m - 0.68) / 0.32).clamp(0.0, 1.0);
+                            final compactHeaderAlpha = _showSearchOverlay
+                                ? 0.0
+                                : ((m - 0.68) / 0.32).clamp(0.0, 1.0);
                             final subBodyAlpha =
                                 ((m - 0.36) / 0.64).clamp(0.0, 1.0);
 
@@ -798,13 +758,22 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                                                 translatedLines: _translated
                                                                     ? _translatedLines
                                                                     : null,
-                                                                onSeek: audio.seek,
-                                                                onOpenSearch: () =>
-                                                                    setState(
-                                                                  () =>
-                                                                      _showSearchOverlay =
-                                                                          true,
-                                                                ),
+                                                                onSeek: (d) {
+                                                                  _revealLyricsControls();
+                                                                  audio.seek(d);
+                                                                },
+                                                                onUserInteract:
+                                                                    _revealLyricsControls,
+                                                                onOpenSearch: () {
+                                                                  setState(() {
+                                                                    _showSearchOverlay =
+                                                                        true;
+                                                                    _lyricsControlsVisible =
+                                                                        true;
+                                                                  });
+                                                                  _lyricsHideTimer
+                                                                      ?.cancel();
+                                                                },
                                                                 onPasteLyrics:
                                                                     _openPasteLyricsDialog,
                                                                 onImportLrcFile:
@@ -1039,10 +1008,10 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                   ),
 
                   // Fixed invisible reservation ONLY when bottom dock is visible so Main/Lyrics/Queue
-                  // share the EXACT same vertical height while Equalizer smoothly expands to bottom!
+                  // share the EXACT same vertical height while Equalizer / auto-hidden Lyrics expand!
                   AnimatedContainer(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
+                    duration: lyricsCtrlAnimDur,
+                    curve: Curves.easeInOutCubic,
                     height: showBottomControls ? (234.0 + bottomPad) : 0.0,
                   ),
                 ],
@@ -1055,15 +1024,18 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                 right: 0,
                 bottom: 0,
                 child: IgnorePointer(
+                  key: const ValueKey('classic_bottom_dock_ignore'),
                   ignoring: !showBottomControls,
                   child: AnimatedSlide(
                     offset: showBottomControls
                         ? Offset.zero
-                        : const Offset(0, 1.0),
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
+                        : const Offset(0, 0.35),
+                    duration: lyricsCtrlAnimDur,
+                    curve: Curves.easeInOutCubic,
                     child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 180),
+                      key: const ValueKey('classic_bottom_dock_opacity'),
+                      duration: lyricsCtrlAnimDur,
+                      curve: Curves.easeInOutCubic,
                       opacity: showBottomControls ? 1.0 : 0.0,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
@@ -1101,6 +1073,27 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                                             isLyrics
                                                 ? _PlayerSubView.main
                                                 : _PlayerSubView.lyrics,
+                                          );
+                                        },
+                                      ),
+                                      // Exact same AirPlay/broadcast Audio Output button as Immersive Player
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'classic_audio_output_btn',
+                                        ),
+                                        icon: Icon(
+                                          vyraAudioOutputIcon,
+                                          size: 22,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.88),
+                                        ),
+                                        onPressed: () {
+                                          _revealLyricsControls();
+                                          showVyraAudioOutputSheet(
+                                            context: context,
+                                            ref: ref,
+                                            isDark: true,
+                                            tintColor: glassTintColor,
                                           );
                                         },
                                       ),
@@ -1322,7 +1315,10 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                   child: GestureDetector(
                     key: const ValueKey('classic_search_dismiss_barrier'),
                     behavior: HitTestBehavior.translucent,
-                    onTap: () => setState(() => _showSearchOverlay = false),
+                    onTap: () {
+                      setState(() => _showSearchOverlay = false);
+                      _scheduleLyricsAutoHide();
+                    },
                     child: const SizedBox.expand(),
                   ),
                 ),
@@ -1335,8 +1331,10 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                     alignment: Alignment.topCenter,
                     child: LyricsSearchOverlayCard(
                       song: song,
-                      onDismiss: () =>
-                          setState(() => _showSearchOverlay = false),
+                      onDismiss: () {
+                        setState(() => _showSearchOverlay = false);
+                        _scheduleLyricsAutoHide();
+                      },
                       onResultSelected: (res) async {
                         await ref
                             .read(activeLyricsProvider.notifier)
@@ -1349,6 +1347,7 @@ class _ClassicPlayerScreenState extends ConsumerState<ClassicPlayerScreen>
                           _translated = false;
                           _translatedLines = null;
                         });
+                        _scheduleLyricsAutoHide();
                         ref
                             .read(vyraToastProvider.notifier)
                             .show('Lyrics saved');

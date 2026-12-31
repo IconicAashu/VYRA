@@ -158,6 +158,7 @@ class SyncedLyricsView extends ConsumerStatefulWidget {
     this.onOpenSearch,
     this.onPasteLyrics,
     this.onImportLrcFile,
+    this.onUserInteract,
     this.bottomPadding = 24,
   });
 
@@ -170,6 +171,7 @@ class SyncedLyricsView extends ConsumerStatefulWidget {
   final VoidCallback? onOpenSearch;
   final VoidCallback? onPasteLyrics;
   final VoidCallback? onImportLrcFile;
+  final VoidCallback? onUserInteract;
   final double bottomPadding;
 
   @override
@@ -211,6 +213,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
 
     if (isManualStart || isManualUpdate) {
       _resumeTimer?.cancel();
+      widget.onUserInteract?.call();
       if (!_isUserDragging) setState(() => _isUserDragging = true);
     } else if (notification is ScrollEndNotification && _isUserDragging) {
       _resumeTimer?.cancel();
@@ -512,33 +515,37 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
           ),
         );
 
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.0, 0.08, 0.88, 1.0],
-            colors: [
-              Colors.transparent,
-              Colors.white,
-              Colors.white,
-              Colors.transparent,
-            ],
-          ).createShader(rect),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (n) {
-              _onScrollNotification(n);
-              return false;
-            },
-            child: SingleChildScrollView(
-              controller: _scrollController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              padding: EdgeInsets.fromLTRB(20, topPad, 20, bottomPad),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: children,
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: widget.onUserInteract,
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [0.0, 0.08, 0.88, 1.0],
+              colors: [
+                Colors.transparent,
+                Colors.white,
+                Colors.white,
+                Colors.transparent,
+              ],
+            ).createShader(rect),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                _onScrollNotification(n);
+                return false;
+              },
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                padding: EdgeInsets.fromLTRB(20, topPad, 20, bottomPad),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: children,
+                ),
               ),
             ),
           ),

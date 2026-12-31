@@ -15,6 +15,9 @@ class VyraSettingsRepository {
   static const _kAccentPreset = 'vyra_accent_preset';
   static const _kArtworkStyle = 'vyra_artwork_style';
   static const _kPlayerUiStyle = 'vyra_player_ui_style';
+  static const _kImmersiveThemeMode = 'vyra_immersive_theme_mode';
+  static const _kImmersiveWaveProgressEnabled =
+      'vyra_immersive_wave_progress_enabled';
   static const _kAppIcon = 'vyra_app_icon';
   static const _kFontFamilyTag = 'vyra_font_family_tag';
   static const _kHapticsEnabled = 'vyra_haptics_enabled';
@@ -57,9 +60,28 @@ class VyraSettingsRepository {
   static const _kHomePlaylistsGridMode = 'vyra_home_playlists_grid_mode';
   static const _kShowTopSongBanner = 'vyra_show_top_song_banner';
   static const _kAlbumColorsJson = 'vyra_album_colors_json';
+  static const _kAlbumCustomCovers = 'vyra_album_custom_covers_v1';
   static const _kAnimatedCoverAlbums = 'vyra_animated_cover_albums';
   static const _kStatsBackfillV1 = 'vyra_stats_backfill_v1';
   static const _kOnboardingDoneV5 = 'vyra_onboarding_done_v5';
+  static const _kDailyGoalMinutes = 'vyra_daily_goal_minutes';
+  static const _kBestStreakDays = 'vyra_best_streak_days';
+
+  int loadDailyGoalMinutes() =>
+      (_prefs.getInt(_kDailyGoalMinutes) ?? 30).clamp(5, 240);
+  Future<void> saveDailyGoalMinutes(int minutes) =>
+      _prefs.setInt(_kDailyGoalMinutes, minutes.clamp(5, 240));
+
+  int loadBestStreakDays() {
+    final v = _prefs.getInt(_kBestStreakDays) ?? 0;
+    return v < 0 ? 0 : v;
+  }
+
+  Future<void> saveBestStreakDays(int days) {
+    final safe = days < 0 ? 0 : days;
+    final current = loadBestStreakDays();
+    return _prefs.setInt(_kBestStreakDays, safe > current ? safe : current);
+  }
 
   bool isOnboardingDone() => _prefs.getBool(_kOnboardingDoneV5) ?? false;
   Future<void> markOnboardingDone() =>
@@ -229,6 +251,13 @@ class VyraSettingsRepository {
         _prefs.getString(_kPlayerUiStyle),
         VyraPlayerUiStyle.classic,
       ),
+      immersiveThemeMode: _enumByName(
+        ImmersiveThemeMode.values,
+        _prefs.getString(_kImmersiveThemeMode),
+        ImmersiveThemeMode.matchApp,
+      ),
+      immersiveWaveProgressEnabled:
+          _prefs.getBool(_kImmersiveWaveProgressEnabled) ?? true,
       appIcon: VyraAppIconOption.fromId(_prefs.getString(_kAppIcon)),
       fontFamilyTag: _prefs.getString(_kFontFamilyTag) ?? 'SYSTEM_DEFAULT',
       hapticFeedbackEnabled: _prefs.getBool(_kHapticsEnabled) ?? true,
@@ -265,6 +294,8 @@ class VyraSettingsRepository {
         VyraBlurStrength.medium,
       ),
       fullScreenMode: _prefs.getBool(_kFullScreenMode) ?? false,
+      dailyGoalMinutes: loadDailyGoalMinutes(),
+      bestStreakDays: loadBestStreakDays(),
     );
   }
 
@@ -274,6 +305,11 @@ class VyraSettingsRepository {
       _prefs.setString(_kAccentPreset, settings.accentPreset.name),
       _prefs.setString(_kArtworkStyle, settings.artworkStyle.name),
       _prefs.setString(_kPlayerUiStyle, settings.playerUiStyle.name),
+      _prefs.setString(_kImmersiveThemeMode, settings.immersiveThemeMode.name),
+      _prefs.setBool(
+        _kImmersiveWaveProgressEnabled,
+        settings.immersiveWaveProgressEnabled,
+      ),
       _prefs.setString(_kAppIcon, settings.appIcon.id),
       _prefs.setString(_kFontFamilyTag, settings.fontFamilyTag),
       _prefs.setBool(_kHapticsEnabled, settings.hapticFeedbackEnabled),
@@ -299,6 +335,16 @@ class VyraSettingsRepository {
       _prefs.setString(_kBarBgStyle, settings.barBackgroundStyle.name),
       _prefs.setString(_kBlurStrength, settings.blurStrength.name),
       _prefs.setBool(_kFullScreenMode, settings.fullScreenMode),
+      _prefs.setInt(
+        _kDailyGoalMinutes,
+        settings.dailyGoalMinutes.clamp(5, 240),
+      ),
+      _prefs.setInt(
+        _kBestStreakDays,
+        settings.bestStreakDays > loadBestStreakDays()
+            ? settings.bestStreakDays
+            : loadBestStreakDays(),
+      ),
     ]);
   }
 
@@ -354,6 +400,8 @@ class VyraSettingsRepository {
       'accentPreset': s.accentPreset.name,
       'artworkStyle': s.artworkStyle.name,
       'playerUiStyle': s.playerUiStyle.name,
+      'immersiveThemeMode': s.immersiveThemeMode.name,
+      'immersiveWaveProgressEnabled': s.immersiveWaveProgressEnabled,
       'appIcon': s.appIcon.id,
       'fontFamilyTag': s.fontFamilyTag,
       'hapticFeedbackEnabled': s.hapticFeedbackEnabled,
@@ -387,6 +435,8 @@ class VyraSettingsRepository {
       'showTopSongBanner': loadShowTopSongBanner(),
       'recentSearches': loadRecentSearches(),
       'recentArtists': loadRecentArtists(),
+      'dailyGoalMinutes': loadDailyGoalMinutes(),
+      'bestStreakDays': loadBestStreakDays(),
     };
   }
 
@@ -428,6 +478,13 @@ class VyraSettingsRepository {
         map['playerUiStyle'] as String?,
         cur.playerUiStyle,
       ),
+      immersiveThemeMode: _enumByName(
+        ImmersiveThemeMode.values,
+        map['immersiveThemeMode'] as String?,
+        ImmersiveThemeMode.matchApp,
+      ),
+      immersiveWaveProgressEnabled:
+          (map['immersiveWaveProgressEnabled'] as bool?) ?? true,
       appIcon: map['appIcon'] is String
           ? VyraAppIconOption.fromId(map['appIcon'] as String?)
           : cur.appIcon,
@@ -478,6 +535,14 @@ class VyraSettingsRepository {
         cur.blurStrength,
       ),
       fullScreenMode: (map['fullScreenMode'] as bool?) ?? cur.fullScreenMode,
+      dailyGoalMinutes: map['dailyGoalMinutes'] is num
+          ? (map['dailyGoalMinutes'] as num).toInt().clamp(5, 240)
+          : cur.dailyGoalMinutes,
+      bestStreakDays: map['bestStreakDays'] is num
+          ? ((map['bestStreakDays'] as num).toInt() > cur.bestStreakDays
+              ? (map['bestStreakDays'] as num).toInt()
+              : cur.bestStreakDays)
+          : cur.bestStreakDays,
     );
     await saveSettings(next);
 
@@ -530,5 +595,29 @@ class VyraSettingsRepository {
     if (map['recentArtists'] is List) {
       await saveRecentArtists(strList(map['recentArtists'], const []));
     }
+  }
+
+  /// Isolated per-album custom cover file paths (`albumId -> local file path`).
+  /// Strictly separate from `artwork_cache_v2/` embedded per-song artwork.
+  Map<String, String> loadAlbumCustomCovers() {
+    final raw = _prefs.getString(_kAlbumCustomCovers);
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return {
+          for (final entry in decoded.entries)
+            if (entry.key is String &&
+                entry.value is String &&
+                (entry.value as String).isNotEmpty)
+              entry.key as String: entry.value as String,
+        };
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  Future<void> saveAlbumCustomCovers(Map<String, String> map) async {
+    await _prefs.setString(_kAlbumCustomCovers, jsonEncode(map));
   }
 }

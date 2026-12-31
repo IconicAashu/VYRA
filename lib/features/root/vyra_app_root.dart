@@ -14,6 +14,7 @@ import '../artists/artist_detail_screen.dart';
 import '../equalizer/equalizer_controller.dart';
 import '../folders/folders_screen.dart';
 import '../home/home_screen.dart';
+import '../home_widget/vyra_widget_sync_service.dart';
 import '../library/library_screen.dart';
 import '../player/player_sheet_host.dart';
 import '../search/search_screen.dart';
@@ -251,6 +252,7 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
           onCompactChanged: (_) {},
           onOpenAlbum: (id) => _openAlbum(0, id),
           onOpenArtist: (name) => _openArtist(0, name),
+          onOpenSongs: () => _switchTab(1),
         ),
       1 => SongsScreen(
           scrollToTopTrigger: scrollTriggers[1],
@@ -262,6 +264,7 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
           onCompactChanged: (_) {},
           onOpenAlbum: (id) => _openAlbum(1, id),
           onOpenArtist: (name) => _openArtist(1, name),
+          onOpenLibrary: () => _switchTab(2),
         ),
       2 => LibraryScreen(
           scrollToTopTrigger: scrollTriggers[2],
@@ -303,6 +306,9 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
     final isPlaying = ref.watch(
       playbackSnapshotProvider.select((s) => s.value?.isPlaying ?? false),
     );
+    final durationMs = ref.watch(
+      playbackSnapshotProvider.select((s) => s.value?.durationMs ?? 0),
+    );
     final hapticsEnabled = ref.watch(
       vyraSettingsProvider.select((s) => s.hapticFeedbackEnabled),
     );
@@ -337,6 +343,9 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
           resizeToAvoidBottomInset: false,
           body: Stack(
             children: [
+              // Zero-footprint home-screen widget sync & command bridge
+              const VyraWidgetSyncController(),
+
               // 4 kept-alive tabs isolated in a dedicated RepaintBoundary
               RepaintBoundary(
                 child: IndexedStack(
@@ -360,10 +369,11 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
                 ),
               ),
 
-              // Single Shared Pinned Settings Gear (hidden smoothly when viewing a sub-screen!)
+              // Single Shared Pinned Settings Gear (hidden on Songs where Apple Music row owns Settings)
               PinnedSettingsGear(
                 isScrolled: activeScrolled,
-                visible: !nestedCanPop,
+                visible: !nestedCanPop && selectedTab != 1,
+                topOffset: VyraTabLayout.pinnedGearTopOffset,
                 onTap: () {
                   bridge.triggerHaptic(type: 'click', enabled: hapticsEnabled);
                   Navigator.of(context, rootNavigator: true).push(
@@ -372,12 +382,12 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
                 },
               ),
 
-              // ONE SINGLE Persistent Floating Mini-Player + Icon-Only 4-Icon Nav Dock / 3-Island Morph
+              // ONE SINGLE Persistent Apple iOS Frosted Mini-Player + Labeled 4-Tab Capsule Bar
               // Coordinated smoothly with vyraPlayerMorphProgress (`0.0 -> 1.0`) & staggered splash bounce!
               Positioned(
-                left: 16,
-                right: 16,
-                bottom: bottomInset + 12,
+                left: 14,
+                right: 14,
+                bottom: bottomInset + 9,
                 child: _SplashDockEntrance(
                   revealed: dockRevealed,
                   builder: (navT, miniT) => ValueListenableBuilder<double>(
@@ -393,6 +403,15 @@ class _VyraAppRootState extends ConsumerState<VyraAppRoot>
                     activeTabIndex: selectedTab,
                     song: currentSong,
                     isPlaying: isPlaying,
+                    positionStream: (() {
+                      try {
+                        final Stream<Duration> s = audio.positionStream;
+                        return s;
+                      } catch (_) {
+                        return null;
+                      }
+                    })(),
+                    durationMs: durationMs,
                     onExpandTap: () {
                       bridge.triggerHaptic(
                         type: 'click',

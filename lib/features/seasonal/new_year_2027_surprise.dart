@@ -309,20 +309,15 @@ class NewYear2027DialogCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? const Color(0xFF18181F) : const Color(0xFFFFFFFF);
-    final titleFg = isDark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
-    final bodyFg = isDark ? const Color(0xFFB0B0BC) : const Color(0xFF4D4D58);
-    final signFg = isDark ? const Color(0xFF8E8E9B) : const Color(0xFF6B6B76);
-    final badgeBg = isDark
-        ? const Color(0xFFFFD666).withValues(alpha: 0.14)
-        : const Color(0xFFF5F0E1);
-    final badgeBorder = isDark
-        ? const Color(0xFFFFD666).withValues(alpha: 0.34)
-        : const Color(0xFFE0CFA0);
-    final badgeFg =
-        isDark ? const Color(0xFFFFD666) : const Color(0xFF7A5B14);
-    final primaryBg = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF111114);
-    final primaryFg = isDark ? const Color(0xFF0E0E12) : const Color(0xFFFFFFFF);
+    final cardBg = isDark ? const Color(0xFF0B0B0E) : const Color(0xFFFFFFFF);
+    final titleFg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final bodyFg = isDark ? const Color(0xFF8F8F9B) : const Color(0xFF6E6E78);
+    final signFg = isDark ? const Color(0xFF62626D) : const Color(0xFF9696A0);
+    final badgeBg = isDark ? const Color(0xFF141419) : const Color(0xFFEEEEF2);
+    final badgeBorder = Colors.transparent;
+    final badgeFg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final primaryBg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final primaryFg = isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
 
     return Center(
       child: Material(
@@ -336,18 +331,12 @@ class NewYear2027DialogCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 26, 22, 20),
             decoration: BoxDecoration(
               color: cardBg,
-              borderRadius: BorderRadius.circular(28),
-              border: isDark
-                  ? Border.all(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      width: 0.8,
-                    )
-                  : null,
+              borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 36,
-                  offset: const Offset(0, 16),
+                  color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+                  blurRadius: 32,
+                  offset: const Offset(0, 14),
                 ),
               ],
             ),

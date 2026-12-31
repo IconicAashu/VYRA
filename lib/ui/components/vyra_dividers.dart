@@ -2,28 +2,41 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/vyra_theme.dart';
 
-/// Horizontal dashed hairline divider matching VYRA v4.0.1:
-/// 1px stroke, 4px dash, 4px gap, 14% alpha, 16px horizontal margin.
+/// Lightweight horizontal dashed divider (`CustomPainter`) for crisp editorial
+/// separation across open-canvas sections (`height: 1px`, evenly spaced dashes).
 class VyraDashedDivider extends StatelessWidget {
   const VyraDashedDivider({
     super.key,
-    this.horizontalPadding = 16,
+    this.horizontalPadding = 12,
     this.color,
+    this.dashWidth = 5.0,
+    this.dashGap = 5.0,
+    this.strokeWidth = 1.0,
   });
 
   final double horizontalPadding;
   final Color? color;
+  final double dashWidth;
+  final double dashGap;
+  final double strokeWidth;
 
   @override
   Widget build(BuildContext context) {
-    final lineColor = color ?? VyraTheme.of(context).dashedDivider;
+    final isDark = VyraTheme.of(context).isDark;
+    final lineColor = color ??
+        (isDark ? const Color(0x24FFFFFF) : const Color(0x26141416));
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: SizedBox(
-        height: 1,
+        height: strokeWidth,
         width: double.infinity,
         child: CustomPaint(
-          painter: _DashedLinePainter(color: lineColor),
+          painter: _DashedLinePainter(
+            color: lineColor,
+            dashWidth: dashWidth,
+            dashGap: dashGap,
+            strokeWidth: strokeWidth,
+          ),
         ),
       ),
     );
@@ -31,38 +44,47 @@ class VyraDashedDivider extends StatelessWidget {
 }
 
 class _DashedLinePainter extends CustomPainter {
-  const _DashedLinePainter({required this.color});
+  const _DashedLinePainter({
+    required this.color,
+    required this.dashWidth,
+    required this.dashGap,
+    required this.strokeWidth,
+  });
 
   final Color color;
+  final double dashWidth;
+  final double dashGap;
+  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-
-    const dashWidth = 4.5;
-    const dashGap = 4.0;
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
     final y = size.height / 2;
-    double x = 0;
+    var x = 0.0;
+    final step = dashWidth + dashGap;
     while (x < size.width) {
-      final end = (x + dashWidth).clamp(0.0, size.width);
-      canvas.drawLine(Offset(x, y), Offset(end, y), paint);
-      x += dashWidth + dashGap;
+      final endX = (x + dashWidth).clamp(0.0, size.width);
+      canvas.drawLine(Offset(x, y), Offset(endX, y), paint);
+      x += step;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(covariant _DashedLinePainter old) =>
+      old.color != color ||
+      old.dashWidth != dashWidth ||
+      old.dashGap != dashGap ||
+      old.strokeWidth != strokeWidth;
 }
 
-/// Subtle inset solid hairline divider (0.5px, 8% alpha).
+/// Subtle inset solid hairline divider (`0.5px`).
 class VyraInsetDivider extends StatelessWidget {
   const VyraInsetDivider({
     super.key,
-    this.startIndent = 74,
+    this.startIndent = 72,
     this.endIndent = 16,
     this.color,
   });

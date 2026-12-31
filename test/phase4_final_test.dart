@@ -12,6 +12,11 @@ import 'package:vyra/features/settings/settings_screen.dart';
 import 'package:vyra/providers/vyra_providers.dart';
 import 'package:vyra/ui/theme/vyra_theme.dart';
 
+class _EmptyLibraryNotifier extends LibraryNotifier {
+  @override
+  LibraryState build() => const LibraryState(songs: [], hasPermission: true);
+}
+
 void main() {
   group('Unified Equalizer math & shared state', () {
     test('semitone pitch multiplier follows 2^(semitones/12)', () {
@@ -69,53 +74,126 @@ void main() {
   });
 
   group('About, About Developer & Settings Root', () {
-    testWidgets('AboutScreen shows VYRA by Aashu, v5.0.0, STABLE, and NO duplicate About Developer row', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            vyraPlatformBridgeProvider
-                .overrideWithValue(const StubVyraPlatformBridge()),
-          ],
-          child: MaterialApp(
-            theme: VyraTheme.buildTheme(brightness: Brightness.dark),
-            home: const AboutScreen(versionOverride: '5.0.0'),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets('AboutScreen iOS Inset Grouped shows app-only items with zero duplication & dark/light parity', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final repo = VyraSettingsRepository(prefs);
 
-      expect(find.text('v5.0.0'), findsOneWidget);
-      expect(find.text('STABLE'), findsOneWidget);
-      expect(find.text('Check for updates'), findsOneWidget);
-      expect(find.text('A note from me,'), findsOneWidget);
-      expect(find.text('About Developer'), findsNothing);
+      for (final brightness in [Brightness.dark, Brightness.light]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              vyraSettingsRepoProvider.overrideWithValue(repo),
+              vyraPlatformBridgeProvider
+                  .overrideWithValue(const StubVyraPlatformBridge()),
+              libraryProvider.overrideWith(_EmptyLibraryNotifier.new),
+            ],
+            child: MaterialApp(
+              theme: VyraTheme.buildTheme(brightness: brightness),
+              home: const AboutScreen(versionOverride: '5.1.0'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(
+          scaffold.backgroundColor,
+          brightness == Brightness.dark
+              ? const Color(0xFF000000)
+              : const Color(0xFFF2F2F7),
+        );
+        expect(
+          tester.widget<ListView>(find.byType(ListView).first).physics,
+          isA<BouncingScrollPhysics>(),
+        );
+        expect(find.byKey(const ValueKey('about_ios_app_icon')), findsOneWidget);
+        expect(find.text('VYRA'), findsOneWidget);
+        expect(find.text('Version 5.1.0 (19)'), findsOneWidget);
+        expect(find.text('Software Update'), findsOneWidget);
+        expect(find.text('Project Repository'), findsOneWidget);
+        expect(find.text('Soundprint 2026'), findsOneWidget);
+        expect(find.text('Open Source Licenses'), findsOneWidget);
+        final pos =
+            tester.state<ScrollableState>(find.byType(Scrollable)).position;
+        pos.jumpTo(pos.maxScrollExtent);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Offline · Zero Ads'), findsOneWidget);
+
+        // Strict zero-duplication: NO creator personal links/bio OR developer gateway on AboutScreen!
+        expect(find.text('DEVELOPER'), findsNothing);
+        expect(find.text('Aashu Kumar'), findsNothing);
+        expect(find.text('Email'), findsNothing);
+        expect(find.text('aashu@hilmail.co'), findsNothing);
+        expect(find.text('Telegram'), findsNothing);
+        expect(find.text('Support UPI'), findsNothing);
+        expect(find.text('A note from me,'), findsNothing);
+        expect(find.text('About Developer'), findsNothing);
+
+        // Zero non-iOS clutter or 3D/VFX personal text
+        expect(find.textContaining('//'), findsNothing);
+        expect(find.textContaining('3D'), findsNothing);
+        expect(find.textContaining('VFX'), findsNothing);
+        expect(find.text('LIBRARY'), findsNothing);
+        expect(find.text('AUDIO CORE'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
     });
 
-    testWidgets('AboutDeveloperScreen renders creator identity, links, and UPI card', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            vyraPlatformBridgeProvider
-                .overrideWithValue(const StubVyraPlatformBridge()),
-          ],
-          child: MaterialApp(
-            theme: VyraTheme.buildTheme(brightness: Brightness.dark),
-            home: const AboutDeveloperScreen(),
+    testWidgets('AboutDeveloperScreen iOS Inset Grouped shows creator-only items with zero duplication', (tester) async {
+      for (final brightness in [Brightness.dark, Brightness.light]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              vyraPlatformBridgeProvider
+                  .overrideWithValue(const StubVyraPlatformBridge()),
+            ],
+            child: MaterialApp(
+              theme: VyraTheme.buildTheme(brightness: brightness),
+              home: const AboutDeveloperScreen(),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Aashu Kumar'), findsOneWidget);
-      expect(find.text('Creator of VYRA'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Support UPI'), 200);
-      expect(find.text('GitHub Profile'), findsOneWidget);
-      expect(find.text('Project Repository'), findsOneWidget);
-      expect(find.text('Telegram Community'), findsOneWidget);
-      expect(find.text('Support UPI'), findsOneWidget);
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(
+          scaffold.backgroundColor,
+          brightness == Brightness.dark
+              ? const Color(0xFF000000)
+              : const Color(0xFFF2F2F7),
+        );
+        expect(
+          tester.widget<ListView>(find.byType(ListView).first).physics,
+          isA<BouncingScrollPhysics>(),
+        );
+        expect(find.byKey(const ValueKey('dev_ios_avatar')), findsOneWidget);
+        expect(find.text('Aashu Kumar'), findsOneWidget);
+        // Handle appears in hero AND GitHub subtitle (distinct roles)
+        expect(find.text('@IconicAashu'), findsWidgets);
+        expect(find.byKey(const ValueKey('dev_ios_bio_card')), findsOneWidget);
+        expect(find.text('GitHub'), findsOneWidget);
+        expect(find.text('Email'), findsOneWidget);
+        expect(find.text('Telegram'), findsOneWidget);
+        expect(find.text('Support UPI'), findsOneWidget);
+
+        // Strict zero-duplication: NO app repo, NO version badge, NO clutter!
+        expect(find.text('Project Repository'), findsNothing);
+        expect(find.textContaining('Version 5.1.0'), findsNothing);
+        expect(find.text('Software Update'), findsNothing);
+        expect(find.textContaining('//'), findsNothing);
+        expect(find.textContaining('3D'), findsNothing);
+        expect(find.textContaining('VFX'), findsNothing);
+        expect(find.text('Android'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
     });
 
-    testWidgets('SettingsScreen shows About Developer directly below About and strictly 2 App Icons', (tester) async {
+    testWidgets('SettingsScreen ABOUT card shows About VYRA + About Developer opening AboutDeveloperScreen & strictly 2 App Icons', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final repo = VyraSettingsRepository(prefs);
@@ -126,6 +204,7 @@ void main() {
             vyraSettingsRepoProvider.overrideWithValue(repo),
             vyraPlatformBridgeProvider
                 .overrideWithValue(const StubVyraPlatformBridge()),
+            libraryProvider.overrideWith(_EmptyLibraryNotifier.new),
           ],
           child: MaterialApp(
             theme: VyraTheme.buildTheme(brightness: Brightness.dark),
@@ -135,10 +214,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(find.text('About Developer'), 200);
-      final aboutTop = tester.getTopLeft(find.text('About')).dy;
-      final devTop = tester.getTopLeft(find.text('About Developer')).dy;
-      expect(devTop, greaterThan(aboutTop));
+      await tester.ensureVisible(find.text('About Developer'));
+      await tester.pumpAndSettle();
+      expect(find.text('About VYRA'), findsOneWidget);
+      expect(find.text('About Developer'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('About Developer')).dy,
+        greaterThan(tester.getTopLeft(find.text('About VYRA')).dy),
+      );
+
+      // Tapping About Developer opens AboutDeveloperScreen directly
+      await tester.tap(find.text('About Developer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AboutDeveloperScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded).first);
+      await tester.pumpAndSettle();
 
       // Navigate into Appearance & Theme and confirm strictly 2 App Icons
       await tester.drag(find.byType(ListView), const Offset(0, 600));

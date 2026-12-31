@@ -10,9 +10,9 @@ import '../../core/models/models.dart';
 import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/vyra_artwork_image.dart';
-import '../root/floating_mini_player.dart';
 import 'classic_player_screen.dart';
 import 'immersive_player_screen.dart';
+import 'player_ambient_backdrop.dart';
 
 /// Live `GlobalKey` attached to the resting `VyraFloatingMiniPlayer` so
 /// `PlayerSheetHost` measures its exact pixel-for-pixel screen `Rect`.
@@ -138,9 +138,21 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
     }
     vyraPlayerMorphProgress.value = v;
     final hideResting = v > 0.002 && v < 0.998;
-    if (vyraHideRestingArtwork.value != hideResting) {
-      vyraHideRestingArtwork.value = hideResting;
+    // Note: Immersive Player hides its resting hero artwork ONLY during Phase B
+    // (`t < 0.26`) when pinching into the mini-player pill so its seamlessly
+    // faded artwork stays live across the ENTIRE swipe-down / open slide!
+    final hideForPlayer = _isCurrentPlayerClassic()
+        ? hideResting
+        : (v > 0.002 && v < 0.26);
+    if (vyraHideRestingArtwork.value != hideForPlayer) {
+      vyraHideRestingArtwork.value = hideForPlayer;
     }
+  }
+
+  bool _isCurrentPlayerClassic() {
+    if (!mounted) return true;
+    return ref.read(vyraSettingsProvider).playerUiStyle ==
+        VyraPlayerUiStyle.classic;
   }
 
   void _syncFlags() {
@@ -153,9 +165,11 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
     if (vyraPlayerTransitioning.value != active) {
       vyraPlayerTransitioning.value = active;
     }
-    final hideResting = v > 0.002 && v < 0.998;
-    if (vyraHideRestingArtwork.value != hideResting) {
-      vyraHideRestingArtwork.value = hideResting;
+    final hideForPlayer = _isCurrentPlayerClassic()
+        ? (v > 0.002 && v < 0.998)
+        : (v > 0.002 && v < 0.26);
+    if (vyraHideRestingArtwork.value != hideForPlayer) {
+      vyraHideRestingArtwork.value = hideForPlayer;
     }
   }
 
@@ -313,15 +327,10 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
     final left = (size.width - miniW) / 2.0;
     return Rect.fromLTWH(
       left,
-      size.height - bottomInset - 12.0 - 64.0 - 10.0 - 62.0,
+      size.height - bottomInset - 12.0 - 64.0 - 10.0 - 60.0,
       miniW,
-      62.0,
+      60.0,
     );
-  }
-
-  static Color _makeOpaque(Color c, bool isDark) {
-    final backing = isDark ? const Color(0xFF0E0E13) : const Color(0xFF1A1A22);
-    return Color.alphaBlend(c, backing).withValues(alpha: 1.0);
   }
 
   @override
@@ -365,14 +374,26 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
             )
             .value
         : null;
-    final (rawTintStart, rawTintEnd, _, ink, _) =
-        VyraFloatingMiniPlayer.resolveGlassPalette(
-      palette != null ? Color(palette.primaryArgb) : null,
-      palette != null ? Color(palette.secondaryArgb) : null,
-      isDark,
+    // Immersive Player is locked strictly to Dark Mode with rich artwork-tinted colors.
+    const resolvedImmersiveDark = true;
+    final miniSurface = isDark
+        ? const Color(0xFF1B1B23)
+        : const Color(0xFFFFFFFF);
+    final playerBg = isDark
+        ? const Color(0xFF000000)
+        : const Color(0xFFF6F6F8);
+    final ink = isDark
+        ? const Color(0xFFF2F2F6)
+        : const Color(0xFF1A1A20);
+    final (immTop, _, immBottom, _, _) =
+        PlayerAmbientBackdrop.resolveRichPalette(
+      palette,
+      isLight: !resolvedImmersiveDark,
     );
-    final opaqueStart = _makeOpaque(rawTintStart, isDark);
-    final opaqueEnd = _makeOpaque(rawTintEnd, isDark);
+    final opaqueStart = isClassic ? playerBg : immTop;
+    final opaqueEnd = isClassic ? playerBg : immBottom;
+    final rawTintStart = miniSurface;
+    final rawTintEnd = miniSurface;
 
     // Pre-compute resting hero cover rect for exact seamless single-cover flight!
     final Rect expandedArtRect;
@@ -392,7 +413,12 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
         height: visualSize,
       );
     } else {
-      expandedArtRect = Rect.fromLTWH(0.0, 0.0, size.width, size.height * 0.59);
+      expandedArtRect = Rect.fromLTWH(
+        0.0,
+        0.0,
+        size.width,
+        math.min(size.width * 1.06, size.height * 0.56),
+      );
     }
 
     // ONE kept-alive RepaintBoundary player subtree keyed by song.id (zero cold reload!).
@@ -522,14 +548,14 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
                   }
 
                   final miniRect = _measureMiniRect(size, padding, isCompact);
-                  final miniRadius = isCompact ? 27.0 : 31.0;
-                  final miniCoverW = isCompact ? 74.0 : 88.0;
-                  final miniTextLeft = isCompact ? 58.0 : 68.0;
+                  const miniRadius = 32.0;
+                  final miniCoverSize = isCompact ? 38.0 : 42.0;
+                  final miniTextLeft = 9.0 + miniCoverSize + 11.0;
                   final miniArtworkRect = Rect.fromLTWH(
-                    miniRect.left,
-                    miniRect.top,
-                    miniCoverW,
-                    miniRect.height,
+                    miniRect.left + 9.0,
+                    miniRect.top + (miniRect.height - miniCoverSize) / 2.0,
+                    miniCoverSize,
+                    miniCoverSize,
                   );
 
                   // Phase A (t: 1.0 <-> 0.26): full-width rounded sheet slide
@@ -604,19 +630,22 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
                   final shadowAlpha = (0.26 * (1.0 - t * 0.30)).clamp(0.0, 0.26);
                   final allowSheetDrag = !_playerInSubView && t > 0.01;
 
-                  // Single Shared Flying Cover strictly during `0.002 < t < 0.998`
-                  final showFlyingCover =
-                      !_playerInSubView &&
-                      t > 0.002 &&
-                      t < 0.998 &&
-                      sharedFlyingCover != null;
+                  // Single Shared Flying Cover:
+                  // - Classic Player: flies across `0.002 < t < 0.998`
+                  // - Immersive Player: ONLY flies during Phase B pinch (`0.002 < t < 0.26`)!
+                  //   During Phase A (`t >= 0.26`), Immersive Player's own seamlessly-faded
+                  //   hero artwork slides natively inside the unified ClipRRect sheet —
+                  //   eliminating the hard rectangular horizontal cutout completely!
+                  final showFlyingCover = !_playerInSubView &&
+                      sharedFlyingCover != null &&
+                      (isClassic
+                          ? (t > 0.002 && t < 0.998)
+                          : (t > 0.002 && t < 0.26));
                   final Rect flightRect;
                   final BorderRadius flightRadius;
-                  final double bleedFadeT;
                   if (t >= 0.26) {
                     flightRect = expandedArtRect.shift(Offset(0, sheetTop));
-                    flightRadius = BorderRadius.circular(isClassic ? 18.0 : 0.0);
-                    bleedFadeT = 0.0;
+                    flightRadius = BorderRadius.circular(14.0);
                   } else {
                     final coverT =
                         Curves.easeOutCubic.transform(1.0 - t / 0.26);
@@ -625,13 +654,10 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
                     flightRect =
                         Rect.lerp(atPinchRect, miniArtworkRect, coverT)!;
                     flightRadius = BorderRadius.lerp(
-                      BorderRadius.circular(isClassic ? 18.0 : 0.0),
-                      BorderRadius.horizontal(
-                        left: Radius.circular(miniRadius),
-                      ),
+                      BorderRadius.circular(14.0),
+                      BorderRadius.circular(miniCoverSize / 2.0),
                       coverT,
                     )!;
-                    bleedFadeT = ((coverT - 0.45) / 0.55).clamp(0.0, 1.0);
                   }
 
                   return GestureDetector(
@@ -807,7 +833,7 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
                             ),
                           ),
 
-                        // SINGLE SHARED FLYING COVER morphing pixel-for-pixel into curved left-bleed!
+                        // SINGLE SHARED FLYING COVER morphing pixel-for-pixel into 8px mini artwork!
                         if (showFlyingCover)
                           Positioned.fromRect(
                             key: const ValueKey('player_shared_flying_cover'),
@@ -815,47 +841,7 @@ class _VyraPlayerSheetHostState extends ConsumerState<VyraPlayerSheetHost>
                             child: IgnorePointer(
                               child: ClipRRect(
                                 borderRadius: flightRadius,
-                                child: bleedFadeT > 0.01
-                                    ? ShaderMask(
-                                        blendMode: BlendMode.dstIn,
-                                        shaderCallback: (rect) =>
-                                            LinearGradient(
-                                          begin: Alignment.centerLeft,
-                                          end: Alignment.centerRight,
-                                          stops: const [
-                                            0.0,
-                                            0.38,
-                                            0.62,
-                                            0.85,
-                                            1.0,
-                                          ],
-                                          colors: [
-                                            Colors.white,
-                                            Color.lerp(
-                                              Colors.white,
-                                              const Color(0xEBFFFFFF),
-                                              bleedFadeT,
-                                            )!,
-                                            Color.lerp(
-                                              Colors.white,
-                                              const Color(0x73FFFFFF),
-                                              bleedFadeT,
-                                            )!,
-                                            Color.lerp(
-                                              Colors.white,
-                                              const Color(0x14FFFFFF),
-                                              bleedFadeT,
-                                            )!,
-                                            Color.lerp(
-                                              Colors.white,
-                                              Colors.transparent,
-                                              bleedFadeT,
-                                            )!,
-                                          ],
-                                        ).createShader(rect),
-                                        child: sharedFlyingCover,
-                                      )
-                                    : sharedFlyingCover,
+                                child: sharedFlyingCover,
                               ),
                             ),
                           ),

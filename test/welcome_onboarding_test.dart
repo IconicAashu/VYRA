@@ -128,8 +128,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('welcome_continue_btn')));
       await tester.pumpAndSettle();
       expect(find.text('Tailored to how you listen'), findsOneWidget);
-      expect(find.text('Classic'), findsOneWidget);
-      expect(find.text('Immersive'), findsOneWidget);
+      expect(find.text('Minimal'), findsOneWidget);
+      expect(find.text('Ambient'), findsOneWidget);
       _assertNoUnderlines(tester);
       expect(tester.takeException(), isNull);
 

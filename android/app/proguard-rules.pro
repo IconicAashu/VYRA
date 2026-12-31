@@ -7,7 +7,19 @@
 -keep class com.vyra.music.VyraNativeBridge$** { *; }
 -keep class com.vyra.music.VyraNativeAudioEngine { *; }
 -keep class com.vyra.music.VyraSpatialAudioProcessor { *; }
+-keep class com.vyra.music.VyraNowPlayingWidgetProvider { *; }
+-keep class com.vyra.music.VyraMiniBarWidgetProvider { *; }
+-keep class com.vyra.music.VyraPlayerShelfWidgetProvider { *; }
+-keep class com.vyra.music.VyraWidgetActionReceiver { *; }
+-keep class com.vyra.music.VyraWidgetUpdater { *; }
+-keep class com.vyra.music.VyraWidgetRenderer { *; }
+-keep class com.vyra.music.VyraWidgetStore { *; }
+-keep class com.vyra.music.VyraWidgetState { *; }
+-keep class com.vyra.music.VyraWidgetQuickTrack { *; }
 -keepclassmembers class com.vyra.music.R$drawable { public static <fields>; }
+-keepclassmembers class com.vyra.music.R$layout { public static <fields>; }
+-keepclassmembers class com.vyra.music.R$id { public static <fields>; }
+-keepclassmembers class com.vyra.music.R$color { public static <fields>; }
 
 # audio_service & MediaSession
 -keep class com.ryanheise.audioservice.** { *; }

@@ -47,7 +47,7 @@ class UnifiedEqualizerContent extends ConsumerWidget {
         ? Colors.white.withValues(alpha: 0.11)
         : tokens.surface;
     final activeBg = isOverlay ? Colors.white : tokens.accent;
-    final activeFg = isOverlay ? const Color(0xFF111115) : tokens.onAccent;
+    final activeFg = isOverlay ? const Color(0xFF09090B) : tokens.onAccent;
     final inactiveChipBg = isOverlay
         ? Colors.white.withValues(alpha: 0.12)
         : tokens.softPill;
@@ -75,8 +75,8 @@ class UnifiedEqualizerContent extends ConsumerWidget {
                 ),
                 Switch(
                   value: eq.masterEnabled,
-                  activeThumbColor: const Color(0xFF111115),
-                  activeTrackColor: Colors.white,
+                  activeThumbColor: activeFg,
+                  activeTrackColor: activeBg,
                   inactiveThumbColor: fg.withValues(alpha: 0.72),
                   inactiveTrackColor: fg.withValues(alpha: 0.16),
                   onChanged: ctrl.setMasterEnabled,
@@ -134,9 +134,10 @@ class UnifiedEqualizerContent extends ConsumerWidget {
                       useRootNavigator: true,
                       builder: (ctx) => AlertDialog(
                         backgroundColor:
-                            tokens.isDark ? const Color(0xFF1E1E24) : Colors.white,
+                            tokens.isDark ? const Color(0xFF0B0B0E) : Colors.white,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: tokens.divider, width: 1.0),
                         ),
                         title: Text(
                           'Save custom preset',
@@ -955,11 +956,14 @@ class _EqSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = VyraTheme.of(context);
+    final isTransparentOverlay = fg == Colors.white && !tokens.isDark;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: isTransparentOverlay ? null : tokens.softCardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

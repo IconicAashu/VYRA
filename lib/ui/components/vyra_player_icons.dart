@@ -262,7 +262,7 @@ class _RoundedRepeatPainter extends CustomPainter {
       old.color != color || old.isOne != isOne;
 }
 
-/// 4. Shared thin 3-vertical-slider Equalizer icon (`21×21`).
+/// 4. Shared thin 3-horizontal-slider Equalizer icon (`21×21`).
 class VyraEqualizerIcon extends StatelessWidget {
   const VyraEqualizerIcon({
     super.key,
@@ -306,12 +306,12 @@ class _EqualizerSlidersPainter extends CustomPainter {
       ..style = PaintingStyle.fill
       ..isAntiAlias = true;
 
-    const xs = [0.22, 0.50, 0.78];
-    const knobs = [0.64, 0.28, 0.54];
+    const ys = [0.24, 0.50, 0.76];
+    const knobs = [0.36, 0.70, 0.44];
     for (var i = 0; i < 3; i++) {
-      final x = w * xs[i];
-      canvas.drawLine(Offset(x, h * 0.14), Offset(x, h * 0.86), linePaint);
-      canvas.drawCircle(Offset(x, h * knobs[i]), 2.25, knobPaint);
+      final y = h * ys[i];
+      canvas.drawLine(Offset(w * 0.14, y), Offset(w * 0.86, y), linePaint);
+      canvas.drawCircle(Offset(w * knobs[i], y), 2.25, knobPaint);
     }
   }
 
@@ -417,6 +417,7 @@ class VyraHeartButton extends StatefulWidget {
     required this.isFavorite,
     required this.onToggle,
     this.size = 23,
+    this.activeColor,
     this.inactiveColor,
     this.buttonSize = 48,
   });
@@ -424,6 +425,7 @@ class VyraHeartButton extends StatefulWidget {
   final bool isFavorite;
   final VoidCallback onToggle;
   final double size;
+  final Color? activeColor;
   final Color? inactiveColor;
   final double buttonSize;
 
@@ -523,11 +525,11 @@ class _VyraHeartButtonState extends State<VyraHeartButton>
                           ? Icons.favorite_rounded
                           : Icons.favorite_border_rounded,
                       color: widget.isFavorite
-                          ? const Color(0xFFFF3B5C)
+                          ? (widget.activeColor ?? const Color(0xFFFF3B5C))
                           : inactive,
                       size: widget.size,
                     ),
-                    if (widget.isFavorite)
+                    if (widget.isFavorite && widget.activeColor == null)
                       Icon(
                         Icons.favorite_border_rounded,
                         color: Colors.white,

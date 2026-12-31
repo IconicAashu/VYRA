@@ -95,6 +95,9 @@ class StubVyraPlatformBridge implements VyraPlatformBridge {
   Future<bool> openOutputDevicePicker() async => false;
 
   @override
+  Future<bool> openBluetoothSettings() async => false;
+
+  @override
   Future<bool> attachAudioEffects(int sessionId) async => false;
 
   @override
@@ -123,6 +126,16 @@ class StubVyraPlatformBridge implements VyraPlatformBridge {
   @override
   Future<Map<String, Object?>> importBackupWithPicker() async =>
       const {'status': 'cancelled'};
+
+  @override
+  Future<Map<String, Object?>> saveImageToGallery({
+    required List<int> bytes,
+    required String fileName,
+  }) async =>
+      const {
+        'status': 'error',
+        'message': 'Gallery saving is not supported on this platform.',
+      };
 
   @override
   Future<String> setAsRingtone({
@@ -203,4 +216,14 @@ class StubVyraPlatformBridge implements VyraPlatformBridge {
 
   @override
   Future<void> appendCrashLog(String text) async {}
+
+  @override
+  Future<void> updateHomeWidget(Map<String, Object?> payload) async {}
+
+  @override
+  Future<Map<String, String>?> consumePendingWidgetCommand() async => null;
+
+  @override
+  Stream<Map<String, String>> get widgetCommands =>
+      const Stream<Map<String, String>>.empty();
 }

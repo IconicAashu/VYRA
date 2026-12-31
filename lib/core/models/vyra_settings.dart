@@ -264,6 +264,8 @@ class VyraSettings {
     this.accentPreset = VyraAccentPreset.neutral,
     this.artworkStyle = VyraArtworkStyle.rounded,
     this.playerUiStyle = VyraPlayerUiStyle.classic,
+    this.immersiveThemeMode = ImmersiveThemeMode.matchApp,
+    this.immersiveWaveProgressEnabled = true,
     this.appIcon = VyraAppIconOption.red,
     this.fontFamilyTag = 'SYSTEM_DEFAULT',
     this.hapticFeedbackEnabled = true,
@@ -285,12 +287,16 @@ class VyraSettings {
     this.barBackgroundStyle = VyraBarBackgroundStyle.fade,
     this.blurStrength = VyraBlurStrength.medium,
     this.fullScreenMode = false,
+    this.dailyGoalMinutes = 30,
+    this.bestStreakDays = 0,
   });
 
   final VyraThemeMode themeMode;
   final VyraAccentPreset accentPreset;
   final VyraArtworkStyle artworkStyle;
   final VyraPlayerUiStyle playerUiStyle;
+  final ImmersiveThemeMode immersiveThemeMode;
+  final bool immersiveWaveProgressEnabled;
   final VyraAppIconOption appIcon;
   final String fontFamilyTag;
   final bool hapticFeedbackEnabled;
@@ -312,12 +318,16 @@ class VyraSettings {
   final VyraBarBackgroundStyle barBackgroundStyle;
   final VyraBlurStrength blurStrength;
   final bool fullScreenMode;
+  final int dailyGoalMinutes;
+  final int bestStreakDays;
 
   VyraSettings copyWith({
     VyraThemeMode? themeMode,
     VyraAccentPreset? accentPreset,
     VyraArtworkStyle? artworkStyle,
     VyraPlayerUiStyle? playerUiStyle,
+    ImmersiveThemeMode? immersiveThemeMode,
+    bool? immersiveWaveProgressEnabled,
     VyraAppIconOption? appIcon,
     String? fontFamilyTag,
     bool? hapticFeedbackEnabled,
@@ -339,12 +349,17 @@ class VyraSettings {
     VyraBarBackgroundStyle? barBackgroundStyle,
     VyraBlurStrength? blurStrength,
     bool? fullScreenMode,
+    int? dailyGoalMinutes,
+    int? bestStreakDays,
   }) {
     return VyraSettings(
       themeMode: themeMode ?? this.themeMode,
       accentPreset: accentPreset ?? this.accentPreset,
       artworkStyle: artworkStyle ?? this.artworkStyle,
       playerUiStyle: playerUiStyle ?? this.playerUiStyle,
+      immersiveThemeMode: immersiveThemeMode ?? this.immersiveThemeMode,
+      immersiveWaveProgressEnabled:
+          immersiveWaveProgressEnabled ?? this.immersiveWaveProgressEnabled,
       appIcon: appIcon ?? this.appIcon,
       fontFamilyTag: fontFamilyTag ?? this.fontFamilyTag,
       hapticFeedbackEnabled:
@@ -371,6 +386,8 @@ class VyraSettings {
       barBackgroundStyle: barBackgroundStyle ?? this.barBackgroundStyle,
       blurStrength: blurStrength ?? this.blurStrength,
       fullScreenMode: fullScreenMode ?? this.fullScreenMode,
+      dailyGoalMinutes: dailyGoalMinutes ?? this.dailyGoalMinutes,
+      bestStreakDays: bestStreakDays ?? this.bestStreakDays,
     );
   }
 }

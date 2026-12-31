@@ -66,17 +66,15 @@ class UpdateAvailableDialog extends StatelessWidget {
     final screenH = MediaQuery.sizeOf(context).height;
     final maxNotesH = (screenH * 0.36).clamp(220.0, 310.0);
 
-    final cardBg = isDark ? const Color(0xFF18181F) : const Color(0xFFFFFFFF);
-    final boxBg = isDark ? const Color(0xFF23232C) : const Color(0xFFEFEFF4);
-    final titleFg = isDark ? const Color(0xFFF5F5F7) : const Color(0xFF111114);
-    final subFg = isDark ? const Color(0xFFA6A6B4) : const Color(0xFF52525E);
-    final laterBg = isDark ? const Color(0xFF282832) : const Color(0xFFF1F1F5);
-    final laterBorder = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE2E2E9);
-    final laterFg = isDark ? const Color(0xFFF0F0F5) : const Color(0xFF1A1A20);
-    final updateBg = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF111114);
-    final updateFg = isDark ? const Color(0xFF0E0E12) : const Color(0xFFFFFFFF);
+    final cardBg = isDark ? const Color(0xFF0B0B0E) : const Color(0xFFFFFFFF);
+    final boxBg = isDark ? const Color(0xFF141419) : const Color(0xFFEEEEF2);
+    final titleFg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final subFg = isDark ? const Color(0xFF8F8F9B) : const Color(0xFF6E6E78);
+    final laterBg = isDark ? const Color(0xFF141419) : const Color(0xFFEEEEF2);
+    final laterBorder = Colors.transparent;
+    final laterFg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final updateBg = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
+    final updateFg = isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
 
     final resolvedNotes = releaseNotes.trim().isNotEmpty
         ? releaseNotes.trim()
@@ -91,18 +89,12 @@ class UpdateAvailableDialog extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 420),
           decoration: BoxDecoration(
             color: cardBg,
-            borderRadius: BorderRadius.circular(28),
-            border: isDark
-                ? Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    width: 0.8,
-                  )
-                : null,
+            borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.20),
-                blurRadius: 36,
-                offset: const Offset(0, 16),
+                color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+                blurRadius: 32,
+                offset: const Offset(0, 14),
               ),
             ],
           ),

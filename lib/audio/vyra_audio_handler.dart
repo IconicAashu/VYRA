@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -72,6 +73,10 @@ class VyraPlaybackSnapshot {
   }
 }
 
+/// Android 13–16 `PlaybackStateCompat.CustomAction` IDs flanking `[Prev | Play | Next]`.
+const String kVyraNotifActionShuffle = 'com.vyra.music.ACTION_SHUFFLE';
+const String kVyraNotifActionRepeat = 'com.vyra.music.ACTION_REPEAT';
+
 /// Initializes VYRA's background [AudioService] with persistent foreground
 /// notification (`androidStopForegroundOnPause: false`).
 Future<VyraAudioHandler> initVyraAudioHandler({
@@ -93,6 +98,9 @@ Future<VyraAudioHandler> initVyraAudioHandler({
       androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
       androidNotificationIcon: 'drawable/ic_vyra_notif',
+      notificationColor: Color(0xFF1C1C1E),
+      artDownscaleWidth: 320,
+      artDownscaleHeight: 320,
     ),
   );
 }
@@ -136,6 +144,9 @@ class VyraAudioHandler extends BaseAudioHandler
   Song? _activeSessionSong;
   int _activeSessionLastFlushMs = 0;
   bool _activeSessionCountedPlay = false;
+  bool _activeSessionWasPlaying = false;
+  bool _activeSessionMarkedComplete = false;
+  bool _activeSessionMarkedSkip = false;
   VoidCallback? onStatsUpdated;
   bool _resumeAfterFocusGain = false;
   int _switchGeneration = 0;
@@ -148,7 +159,11 @@ class VyraAudioHandler extends BaseAudioHandler
       unawaited(flushActiveListeningSession());
       _activeSessionSong = song;
       _activeSessionCountedPlay = false;
+      _activeSessionWasPlaying = false;
+      _activeSessionMarkedComplete = false;
+      _activeSessionMarkedSkip = false;
     }
+    _activeSessionWasPlaying = true;
     _activeSessionLastFlushMs = nowMs;
     if (!_activeSessionCountedPlay) {
       _activeSessionCountedPlay = true;
@@ -173,8 +188,30 @@ class VyraAudioHandler extends BaseAudioHandler
     );
   }
 
-  /// Flushes genuine elapsed playback milliseconds for the active song session.
-  Future<void> flushActiveListeningSession({bool isCompleted = false}) async {
+  /// Checks whether the currently active song qualifies as an early manual skip
+  /// (`< 30%` AND `< 30s` after active playback, excluding initial paused loads).
+  bool _shouldCountAsEarlySkip(Song? song) {
+    if (song == null ||
+        !_activeSessionWasPlaying ||
+        _activeSessionMarkedComplete ||
+        _activeSessionMarkedSkip) {
+      return false;
+    }
+    final posMs = _currentPosition.inMilliseconds;
+    final durMs = _snapshot.durationMs > 0
+        ? _snapshot.durationMs
+        : song.durationMs;
+    if (posMs >= 30000) return false;
+    if (durMs > 0 && posMs / durMs >= 0.30) return false;
+    return true;
+  }
+
+  /// Flushes genuine elapsed playback milliseconds, completion (`>= 80%` or
+  /// natural end), and early-skip deltas for the active song session.
+  Future<void> flushActiveListeningSession({
+    bool isCompleted = false,
+    bool isEarlySkip = false,
+  }) async {
     final song = _activeSessionSong;
     if (song == null) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -185,7 +222,26 @@ class VyraAudioHandler extends BaseAudioHandler
     final safeDelta = _snapshot.isPlaying
         ? rawDelta.clamp(0, 15000)
         : 0;
-    if (safeDelta <= 0 && !isCompleted) return;
+
+    final durMs = _snapshot.durationMs > 0
+        ? _snapshot.durationMs
+        : song.durationMs;
+    final posMs = _currentPosition.inMilliseconds;
+    final reached80Pct =
+        _activeSessionWasPlaying && durMs > 0 && posMs / durMs >= 0.80;
+
+    final countComplete =
+        (isCompleted || reached80Pct) && !_activeSessionMarkedComplete;
+    final countSkip = isEarlySkip &&
+        !countComplete &&
+        _activeSessionWasPlaying &&
+        !_activeSessionMarkedComplete &&
+        !_activeSessionMarkedSkip;
+
+    if (countComplete) _activeSessionMarkedComplete = true;
+    if (countSkip) _activeSessionMarkedSkip = true;
+
+    if (safeDelta <= 0 && !countComplete && !countSkip) return;
     final now = DateTime.now();
     final dateIso = ListeningAnalyticsCalculator.toIsoDate(now);
     try {
@@ -194,7 +250,8 @@ class VyraAudioHandler extends BaseAudioHandler
         hour24: now.hour,
         song: song,
         listenedMs: safeDelta,
-        completedCountDelta: isCompleted ? 1 : 0,
+        completedCountDelta: countComplete ? 1 : 0,
+        skipCountDelta: countSkip ? 1 : 0,
       );
       onStatsUpdated?.call();
     } catch (_) {}
@@ -531,6 +588,12 @@ class VyraAudioHandler extends BaseAudioHandler
     }
     final safeIdx = startIndex.clamp(0, songs.length - 1);
     final activeSong = songs[safeIdx];
+    final prevSong = _activeSessionSong;
+    if (prevSong != null && prevSong.id != activeSong.id) {
+      await flushActiveListeningSession(
+        isEarlySkip: _shouldCountAsEarlySkip(prevSong),
+      );
+    }
     final gen = ++_switchGeneration;
 
     _emitSnapshot(
@@ -551,6 +614,12 @@ class VyraAudioHandler extends BaseAudioHandler
   Future<void> playAtIndex(int index, {bool autoPlay = true}) async {
     if (index < 0 || index >= _snapshot.queue.length) return;
     final song = _snapshot.queue[index];
+    final prevSong = _activeSessionSong;
+    if (prevSong != null && prevSong.id != song.id) {
+      await flushActiveListeningSession(
+        isEarlySkip: _shouldCountAsEarlySkip(prevSong),
+      );
+    }
     final gen = ++_switchGeneration;
     _emitSnapshot(
       _snapshot.copyWith(
@@ -682,6 +751,13 @@ class VyraAudioHandler extends BaseAudioHandler
     _emitSnapshot(
       _snapshot.copyWith(isShuffleEnabled: !_snapshot.isShuffleEnabled),
     );
+    _refreshNotificationControls();
+  }
+
+  Future<void> setShuffleEnabled(bool enabled) async {
+    if (_snapshot.isShuffleEnabled == enabled) return;
+    _emitSnapshot(_snapshot.copyWith(isShuffleEnabled: enabled));
+    _refreshNotificationControls();
   }
 
   Future<void> cycleRepeatMode() async {
@@ -691,6 +767,18 @@ class VyraAudioHandler extends BaseAudioHandler
       VyraRepeatMode.one => VyraRepeatMode.off,
     };
     _emitSnapshot(_snapshot.copyWith(repeatMode: next));
+    _refreshNotificationControls();
+  }
+
+  @override
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    switch (name) {
+      case kVyraNotifActionShuffle:
+        await toggleShuffle();
+      case kVyraNotifActionRepeat:
+        await cycleRepeatMode();
+    }
+    return null;
   }
 
   Future<void> setPlaybackSpeed(double speed) async {
@@ -776,6 +864,10 @@ class VyraAudioHandler extends BaseAudioHandler
   @override
   Future<void> skipToNext() async {
     if (_snapshot.queue.isEmpty) return;
+    final prevSong = _activeSessionSong;
+    if (_shouldCountAsEarlySkip(prevSong)) {
+      await flushActiveListeningSession(isEarlySkip: true);
+    }
     if (_snapshot.isShuffleEnabled && _snapshot.queue.length > 1) {
       final candidates = List<int>.generate(_snapshot.queue.length, (i) => i)
         ..remove(_snapshot.currentIndex);
@@ -880,6 +972,8 @@ class VyraAudioHandler extends BaseAudioHandler
   Future<void> _handleTrackCompleted() async {
     await flushActiveListeningSession(isCompleted: true);
     _activeSessionCountedPlay = false;
+    _activeSessionMarkedComplete = false;
+    _activeSessionMarkedSkip = false;
     if (_snapshot.repeatMode == VyraRepeatMode.one) {
       await seek(Duration.zero);
       await play();
@@ -966,11 +1060,15 @@ class VyraAudioHandler extends BaseAudioHandler
 
       if (gen != _switchGeneration) return;
 
-      // Safe MediaItem update with artUri: null (eliminates SecurityException / FileUriExposedException
-      // crashes in MediaSessionCompat / Samsung One UI notification loader on Android 14/15).
+      // 1. Immediately clear previous artwork on MediaSessionCompat (`artUri: null`).
       try {
         mediaItem.add(_songToMediaItem(song));
       } catch (_) {}
+
+      // 2. Asynchronously attach THIS song's real embedded cover (`artwork_cache_v2/`)
+      //    via `file://` URI so `audio_service` safely loads it into `METADATA_KEY_ALBUM_ART`,
+      //    `METADATA_KEY_DISPLAY_ICON`, and `largeIcon` (Android 13–16 / One UI dynamic blend!).
+      unawaited(_syncNotificationArtworkForSong(song, gen));
 
       if (autoPlay) {
         unawaited(
@@ -1013,14 +1111,103 @@ class VyraAudioHandler extends BaseAudioHandler
     queue.add(songs.map(_songToMediaItem).toList(growable: false));
   }
 
+  Future<void> _syncNotificationArtworkForSong(Song song, int gen) async {
+    try {
+      final path = await platformBridge.getArtworkFile(
+        songId: song.id,
+        albumId: song.albumId,
+        albumName: song.album,
+        sizePx: 320,
+        contentUri: song.contentUri,
+        filePath: song.filePath,
+        fileSize: song.sizeBytes,
+        dateModified: song.dateModified,
+        isAlbumEntity: false,
+      );
+      if (gen != _switchGeneration || _snapshot.currentSong?.id != song.id) {
+        return;
+      }
+      final trimmed = path?.trim() ?? '';
+      if (trimmed.isEmpty || !File(trimmed).existsSync()) {
+        // Strictly keep artwork cleared when the song has no embedded cover.
+        mediaItem.add(_songToMediaItem(song));
+        return;
+      }
+      mediaItem.add(_songToMediaItem(song, artUri: Uri.file(trimmed)));
+    } catch (_) {
+      // Never crash or leak stale artwork.
+    }
+  }
+
+  /// Builds the 5-slot notification control list:
+  /// `[Shuffle (CustomAction Left), Previous, Play/Pause, Next, Repeat (CustomAction Right)]`.
+  static List<MediaControl> buildMediaControls({
+    required bool playing,
+    required bool shuffleEnabled,
+    required VyraRepeatMode repeatMode,
+  }) {
+    final shuffleIcon = shuffleEnabled
+        ? 'drawable/ic_notif_shuffle_on'
+        : 'drawable/ic_notif_shuffle';
+    final repeatIcon = switch (repeatMode) {
+      VyraRepeatMode.off => 'drawable/ic_notif_repeat',
+      VyraRepeatMode.all => 'drawable/ic_notif_repeat_all',
+      VyraRepeatMode.one => 'drawable/ic_notif_repeat_one',
+    };
+    final repeatLabel = switch (repeatMode) {
+      VyraRepeatMode.off => 'Repeat Off',
+      VyraRepeatMode.all => 'Repeat All',
+      VyraRepeatMode.one => 'Repeat One',
+    };
+    return [
+      MediaControl.custom(
+        androidIcon: shuffleIcon,
+        label: shuffleEnabled ? 'Shuffle On' : 'Shuffle Off',
+        name: kVyraNotifActionShuffle,
+      ),
+      MediaControl.skipToPrevious,
+      if (playing) MediaControl.pause else MediaControl.play,
+      MediaControl.skipToNext,
+      MediaControl.custom(
+        androidIcon: repeatIcon,
+        label: repeatLabel,
+        name: kVyraNotifActionRepeat,
+      ),
+    ];
+  }
+
+  AudioServiceRepeatMode get _audioServiceRepeatMode =>
+      switch (_snapshot.repeatMode) {
+        VyraRepeatMode.off => AudioServiceRepeatMode.none,
+        VyraRepeatMode.all => AudioServiceRepeatMode.all,
+        VyraRepeatMode.one => AudioServiceRepeatMode.one,
+      };
+
+  AudioServiceShuffleMode get _audioServiceShuffleMode =>
+      _snapshot.isShuffleEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none;
+
+  void _refreshNotificationControls() {
+    if (_snapshot.currentSong == null) return;
+    if (_useNativeEngine) {
+      _broadcastNativeMediaState(
+        playbackState.value.processingState,
+        _snapshot.isPlaying,
+      );
+    } else if (_player != null) {
+      _broadcastMediaState(_player.playerState);
+    }
+  }
+
   void _broadcastNativeMediaState(AudioProcessingState procState, bool playing) {
     playbackState.add(
       playbackState.value.copyWith(
-        controls: [
-          MediaControl.skipToPrevious,
-          if (playing) MediaControl.pause else MediaControl.play,
-          MediaControl.skipToNext,
-        ],
+        controls: buildMediaControls(
+          playing: playing,
+          shuffleEnabled: _snapshot.isShuffleEnabled,
+          repeatMode: _snapshot.repeatMode,
+        ),
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
@@ -1029,10 +1216,14 @@ class VyraAudioHandler extends BaseAudioHandler
           MediaAction.skipToPrevious,
           MediaAction.play,
           MediaAction.pause,
+          MediaAction.setShuffleMode,
+          MediaAction.setRepeatMode,
         },
         androidCompactActionIndices: const [0, 1, 2],
         processingState: procState,
         playing: playing,
+        shuffleMode: _audioServiceShuffleMode,
+        repeatMode: _audioServiceRepeatMode,
         updatePosition: _nativePosition,
         speed: _snapshot.playbackSpeed,
         queueIndex: _snapshot.currentIndex >= 0 ? _snapshot.currentIndex : null,
@@ -1051,11 +1242,11 @@ class VyraAudioHandler extends BaseAudioHandler
     };
     playbackState.add(
       playbackState.value.copyWith(
-        controls: [
-          MediaControl.skipToPrevious,
-          if (state.playing) MediaControl.pause else MediaControl.play,
-          MediaControl.skipToNext,
-        ],
+        controls: buildMediaControls(
+          playing: state.playing,
+          shuffleEnabled: _snapshot.isShuffleEnabled,
+          repeatMode: _snapshot.repeatMode,
+        ),
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
@@ -1064,10 +1255,14 @@ class VyraAudioHandler extends BaseAudioHandler
           MediaAction.skipToPrevious,
           MediaAction.play,
           MediaAction.pause,
+          MediaAction.setShuffleMode,
+          MediaAction.setRepeatMode,
         },
         androidCompactActionIndices: const [0, 1, 2],
         processingState: processingState,
         playing: state.playing,
+        shuffleMode: _audioServiceShuffleMode,
+        repeatMode: _audioServiceRepeatMode,
         updatePosition: p?.position ?? Duration.zero,
         bufferedPosition: p?.bufferedPosition ?? Duration.zero,
         speed: p?.speed ?? 1.0,

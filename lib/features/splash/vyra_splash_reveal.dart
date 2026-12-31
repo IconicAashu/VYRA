@@ -1,30 +1,33 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../providers/vyra_ui_providers.dart';
 
-/// Seamless 4-stage optical prism launch splash reveal (`1420ms`):
-/// - Starts clock ONLY after Flutter's first visible frame (`addPostFrameCallback`
-///   + `60ms` delay) so Stage 1's calm logo hold & specular sheen ALWAYS play!
-/// - Outer backdrop matches Android `LaunchTheme` (`#F4F5F7` light / `#0B0B0F` dark)
-///   with ZERO red launcher icon flash and ZERO giant grey note lingering over Home!
-/// - Stage 1 (`0–460ms`): Calm centered transparent `116×116` VYRA logo + diagonal
-///   specular gloss sweep (`140–460ms`) + sleek slanted `"VYRA"` / `"by Aashu"` lockup.
-/// - Stage 2 (`460–1080ms`): Translucent milky outer veil with crystal-clear circular
-///   cutout revealing live `HomeScreen`, 3 tightly-nested concentric prism rings
-///   (`#FF2D78`, `#2563EB`, `#00D8FF` + white core hairline). Logo softly fades &
-///   exits early (`scale 1.0 -> 1.18`, `alpha 1.0 -> 0.0`) and bottom branding clears
-///   early (`p: 0.25 -> 0.55`) so NOTHING ever clutters `Home` cards!
-/// - Stage 3 (`920–1420ms`): Triggers [splashDockRevealProvider] right as the rings
-///   sweep off the bottom edge so Nav Dock & Mini-Player bounce up cleanly!
+/// Punchy **5-Beat After Effects–Style VFX Opening Sequence** (`1820ms`,
+/// 60/120fps, zero `BackdropFilter`, tight `RepaintBoundary`):
+///
+/// 1. **Anamorphic Flare Ignition (`0.00 -> 0.22`)**: horizontal light-streak
+///    flare whips across center, collapses into a bright node, and fires an
+///    expanding shockwave ring + radial spark dust.
+/// 2. **Logo Slam + Chromatic Glitch Lock (`0.16 -> 0.44`)**: real **VYRA**
+///    beamed-note mark (`assets/images/vyra_splash_logo.png`) slams in with
+///    overshoot (`1.55x -> 0.94x -> 1.0x`), RGB chromatic-aberration split,
+///    and diagonal glint sweep.
+/// 3. **Letter-by-Letter Kinetic Write-On (`0.36 -> 0.76`)**: `V` → `Y` → `R`
+///    → `A` slice upward from a crisp baseline mask with tracking compression,
+///    kinetic light cursor, micro-sparks, chrome sheen sweep, and `BY AASHU`.
+/// 4. **Crisp Hero Hold (`0.76 -> 0.85`)**: dying coral-white ambient halo.
+/// 5. **Zoom-Through Iris Reveal (`0.85 -> 1.00`)**: subtle `1.0 -> 1.12`
+///    camera push + expanding radial iris unmasking Home / Welcome seamlessly.
 class VyraSplashReveal extends ConsumerStatefulWidget {
   const VyraSplashReveal({
     super.key,
     required this.child,
-    this.duration = const Duration(milliseconds: 1420),
+    this.duration = const Duration(milliseconds: 1820),
   });
 
   final Widget child;
@@ -40,7 +43,23 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
   Timer? _startTimer;
   bool _dockTriggered = false;
   bool _finished = false;
-  bool _didPrecache = false;
+  bool _checkedReducedMotion = false;
+
+  static const _letters = ['V', 'Y', 'R', 'A'];
+  static const _sparks = <_SparkSeed>[
+    _SparkSeed(angle: 0.12, dist: 94, size: 2.2, speed: 1.05),
+    _SparkSeed(angle: 0.68, dist: 122, size: 1.6, speed: 0.82),
+    _SparkSeed(angle: 1.18, dist: 86, size: 2.5, speed: 1.15),
+    _SparkSeed(angle: 1.84, dist: 112, size: 1.8, speed: 0.92),
+    _SparkSeed(angle: 2.38, dist: 98, size: 2.0, speed: 1.10),
+    _SparkSeed(angle: 2.94, dist: 128, size: 1.5, speed: 0.78),
+    _SparkSeed(angle: 3.42, dist: 88, size: 2.3, speed: 1.08),
+    _SparkSeed(angle: 4.02, dist: 116, size: 1.7, speed: 0.95),
+    _SparkSeed(angle: 4.62, dist: 102, size: 2.1, speed: 1.12),
+    _SparkSeed(angle: 5.18, dist: 126, size: 1.5, speed: 0.85),
+    _SparkSeed(angle: 5.74, dist: 92, size: 2.4, speed: 1.02),
+    _SparkSeed(angle: 6.12, dist: 108, size: 1.7, speed: 0.90),
+  ];
 
   @override
   void initState() {
@@ -57,14 +76,14 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
         }
       });
 
-    // Wait until Flutter's clean radial splash frame is visibly painted before starting the clock!
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (_finished) return;
       if (!_dockTriggered) {
         ref.read(splashDockRevealProvider.notifier).setRevealed(false);
       }
-      _startTimer = Timer(const Duration(milliseconds: 60), () {
-        if (mounted) _controller.forward(from: 0.0);
+      _startTimer = Timer(const Duration(milliseconds: 24), () {
+        if (mounted && !_finished) _controller.forward(from: 0.0);
       });
     });
   }
@@ -72,12 +91,14 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_didPrecache) {
-      _didPrecache = true;
-      precacheImage(
-        const AssetImage('assets/images/vyra_splash_logo.png'),
-        context,
-      ).catchError((_) {});
+    if (!_checkedReducedMotion) {
+      _checkedReducedMotion = true;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _finished = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _revealDockNow();
+        });
+      }
     }
   }
 
@@ -89,9 +110,7 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
   }
 
   void _onTick() {
-    final ms = _controller.value * widget.duration.inMilliseconds;
-    // Trigger bouncy dock & mini-player entrance right as prism rings clear bottom (~920ms).
-    if (!_dockTriggered && ms >= 920) {
+    if (!_dockTriggered && _controller.value >= 0.84) {
       _revealDockNow();
     }
   }
@@ -103,188 +122,251 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
     super.dispose();
   }
 
+  /// Snappy After Effects overshoot settle (`1.55 -> 0.94 -> 1.0`).
+  static double _slamScale(double t) {
+    if (t <= 0.0) return 1.55;
+    if (t >= 1.0) return 1.0;
+    if (t < 0.62) {
+      final k = Curves.easeOutExpo.transform(t / 0.62);
+      return ui.lerpDouble(1.55, 0.94, k)!;
+    }
+    final k = Curves.easeOutBack.transform((t - 0.62) / 0.38);
+    return ui.lerpDouble(0.94, 1.0, k.clamp(0.0, 1.08))!;
+  }
+
+  /// Decaying micro-amplitude sinusoidal horizontal chromatic offset.
+  static double _chromaticOffset(double t, double maxPx) {
+    if (t <= 0.0 || t >= 1.0) return 0.0;
+    final decay = math.pow(1.0 - t, 2.2).toDouble();
+    final wave = math.cos(t * math.pi * 5.0);
+    return maxPx * decay * wave;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_finished) return widget.child;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final logoColor = isDark ? Colors.white : const Color(0xFF0E0E12);
+    final bgColor = isDark ? const Color(0xFF000000) : const Color(0xFFF4F3F0);
+    final fgColor = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF141416);
+    final subColor = isDark ? const Color(0xFF8E8E98) : const Color(0xFF6C6B70);
+    final cyanChroma =
+        isDark ? const Color(0xFF6BE5FF) : const Color(0xFF3A6EE8);
+    final coralChroma =
+        isDark ? const Color(0xFFFF5C6C) : const Color(0xFFE04B5A);
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Live Home screen mounted underneath from frame 0.
         widget.child,
-
-        // Pure optical splash reveal overlay (unmounted once completed).
         IgnorePointer(
-          child: Material(
-            type: MaterialType.transparency,
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) {
-                final ms = _controller.value * widget.duration.inMilliseconds;
+          child: RepaintBoundary(
+            child: Material(
+              type: MaterialType.transparency,
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  final t = _controller.value;
 
-                // Stage 1: Diagonal specular gloss sweep clipped to logo alpha (140..460ms).
-                final glossT = ((ms - 140.0) / 320.0).clamp(0.0, 1.0);
+                  // Beat 1: Anamorphic flare ignition & shockwave (0.00..0.24)
+                  final flareT = (t / 0.24).clamp(0.0, 1.0);
+                  final ringT = ((t - 0.07) / 0.30).clamp(0.0, 1.0);
 
-                // Stage 2: Expanding prism reveal progress p (460..1080ms).
-                final pRaw = ((ms - 460.0) / 620.0).clamp(0.0, 1.0);
-                final p = Curves.easeInOutCubic.transform(pRaw);
+                  // Beat 2: Logo slam + chromatic glitch lock (0.16..0.44)
+                  final logoInT = ((t - 0.16) / 0.22).clamp(0.0, 1.0);
+                  final logoScale = _slamScale(logoInT);
+                  final logoOpacity =
+                      Curves.easeOutCubic.transform((logoInT * 1.6).clamp(0.0, 1.0));
+                  final logoGlitchT = ((t - 0.16) / 0.20).clamp(0.0, 1.0);
+                  final logoSplitX = _chromaticOffset(logoGlitchT, 12.0);
+                  final glintT = ((t - 0.26) / 0.18).clamp(0.0, 1.0);
 
-                // Outer milky translucent veil softens smoothly 1.0 -> 0.78 -> 0.56.
-                final double veilOpacity;
-                if (pRaw <= 0.0) {
-                  veilOpacity = 1.0;
-                } else if (p < 0.5) {
-                  veilOpacity = 1.0 - (p / 0.5) * 0.22;
-                } else {
-                  veilOpacity = 0.78 - ((p - 0.5) / 0.5) * 0.22;
-                }
-                final veilExit = ((ms - 1080.0) / 220.0).clamp(0.0, 1.0);
-                final effectiveVeilOpacity =
-                    (veilOpacity * (1.0 - veilExit)).clamp(0.0, 1.0);
+                  // Slide logo from dead-center into horizontal lockup (0.34..0.52)
+                  final lockupSlideT = Curves.easeInOutCubic.transform(
+                    ((t - 0.34) / 0.18).clamp(0.0, 1.0),
+                  );
+                  final logoSize = ui.lerpDouble(64.0, 44.0, lockupSlideT)!;
+                  final logoShiftX = ui.lerpDouble(0.0, -76.0, lockupSlideT)!;
 
-                // Clean early logo exit (NO giant grey note sitting over Home cards!).
-                final logoExitT = (pRaw / 0.34).clamp(0.0, 1.0);
-                final logoScale =
-                    1.0 + 0.18 * Curves.easeOutCubic.transform(logoExitT);
-                final logoOpacity =
-                    (1.0 - Curves.easeInCubic.transform(logoExitT))
-                        .clamp(0.0, 1.0);
+                  // Beat 3: Letter-by-letter kinetic write-on (0.38..0.72)
+                  final wordTrackT = Curves.easeOutCubic.transform(
+                    ((t - 0.38) / 0.34).clamp(0.0, 1.0),
+                  );
+                  final tracking = ui.lerpDouble(11.0, 5.2, wordTrackT)!;
+                  final cursorT = ((t - 0.38) / 0.30).clamp(0.0, 1.0);
+                  final shineT = ((t - 0.68) / 0.14).clamp(0.0, 1.0);
+                  final subT = Curves.easeOutCubic.transform(
+                    ((t - 0.65) / 0.14).clamp(0.0, 1.0),
+                  );
 
-                // Bottom branding fades cleanly BEFORE the ring reaches lower cards (pRaw: 0.25 -> 0.55).
-                final brandingFade =
-                    (1.0 - ((pRaw - 0.25) / 0.30).clamp(0.0, 1.0))
-                        .clamp(0.0, 1.0);
+                  // Beat 4: Soft dying ambient coral-white energy halo
+                  final haloAlpha = (t < 0.16)
+                      ? 0.0
+                      : (t < 0.45)
+                          ? ui.lerpDouble(0.0, isDark ? 0.28 : 0.16, (t - 0.16) / 0.29)!
+                          : ui.lerpDouble(isDark ? 0.28 : 0.16, 0.0, ((t - 0.45) / 0.45).clamp(0.0, 1.0))!;
 
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = constraints.biggest;
-                    final center = Offset(size.width / 2, size.height / 2);
-                    final diagonal = math.sqrt(
-                      size.width * size.width + size.height * size.height,
-                    );
-                    final holeRadius = p * diagonal * 0.62;
+                  // Beat 5: Zoom-through iris reveal (0.85..1.00)
+                  final exitT = Curves.easeInCubic.transform(
+                    ((t - 0.85) / 0.15).clamp(0.0, 1.0),
+                  );
+                  final exitScale = ui.lerpDouble(1.0, 1.12, exitT)!;
+                  final lockupOpacity = (1.0 - exitT).clamp(0.0, 1.0);
 
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // 1. Translucent milky outer veil matching Android LaunchTheme (#F4F5F7 / #0B0B0F).
-                        if (effectiveVeilOpacity > 0.005)
-                          Opacity(
-                            opacity: effectiveVeilOpacity,
-                            child: ClipPath(
-                              clipper: _InverseCircleClipper(
-                                center: center,
-                                radius: holeRadius,
-                              ),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: Alignment.center,
-                                    radius: 0.92,
-                                    colors: isDark
-                                        ? const [
-                                            Color(0xFF14141C),
-                                            Color(0xFF0B0B0F),
-                                          ]
-                                        : const [
-                                            Color(0xFFFAFAFC),
-                                            Color(0xFFF4F5F7),
+                  return Stack(
+                    key: const ValueKey('splash_vfx_overlay'),
+                    fit: StackFit.expand,
+                    children: [
+                      // Expanding radial iris cutout unmasking Home/Welcome seamlessly
+                      ClipPath(
+                        clipper: _IrisRevealClipper(progress: exitT),
+                        child: ColoredBox(
+                          color: bgColor,
+                          child: CustomPaint(
+                            key: const ValueKey('splash_vfx_backdrop_painter'),
+                            painter: _VfxEnergyPainter(
+                              flareProgress: flareT,
+                              ringProgress: ringT,
+                              haloAlpha: haloAlpha,
+                              cursorProgress: cursorT,
+                              wordRevealActive: t >= 0.38 && t <= 0.72,
+                              sparks: _sparks,
+                              isDark: isDark,
+                              fgColor: fgColor,
+                              cyanColor: cyanChroma,
+                              coralColor: coralChroma,
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+
+                      // Foreground VFX Lockup ([Real VYRA Logo] + Kinetic V · Y · R · A + BY AASHU)
+                      Center(
+                        child: Opacity(
+                          opacity: lockupOpacity,
+                          child: Transform.scale(
+                            scale: exitScale,
+                            child: SizedBox(
+                              width: 260,
+                              height: 112,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  // Real VYRA beamed-note logo mark with RGB glitch slam & glint
+                                  if (logoInT > 0.0)
+                                    Transform.translate(
+                                      offset: Offset(logoShiftX, -4.0),
+                                      child: Transform.scale(
+                                        scale: logoScale,
+                                        child: Opacity(
+                                          opacity: logoOpacity,
+                                          child: _ChromaticLogoMark(
+                                            key: const ValueKey(
+                                              'splash_vfx_logo_mark',
+                                            ),
+                                            size: logoSize,
+                                            fgColor: fgColor,
+                                            cyanColor: cyanChroma,
+                                            coralColor: coralChroma,
+                                            splitOffsetX: logoSplitX,
+                                            glintProgress: glintT,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+
+                                  // Kinetic letter-by-letter V · Y · R · A write-on
+                                  if (t >= 0.36)
+                                    Positioned(
+                                      left: 108,
+                                      right: 0,
+                                      top: 0,
+                                      bottom: 8,
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Stack(
+                                          alignment: Alignment.centerLeft,
+                                          children: [
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                for (var i = 0;
+                                                    i < _letters.length;
+                                                    i++)
+                                                  _KineticLetter(
+                                                    key: ValueKey(
+                                                      'splash_letter_${_letters[i]}',
+                                                    ),
+                                                    letter: _letters[i],
+                                                    progress: ((t -
+                                                                (0.38 +
+                                                                    i * 0.052)) /
+                                                            0.15)
+                                                        .clamp(0.0, 1.0),
+                                                    isLast: i == 3,
+                                                    rightGap:
+                                                        i == 3 ? 0.0 : tracking,
+                                                    fgColor: fgColor,
+                                                    cyanColor: cyanChroma,
+                                                    coralColor: coralChroma,
+                                                  ),
+                                              ],
+                                            ),
+                                            // Sleek angled chrome sheen sweep once wordmark completes
+                                            if (shineT > 0.0 && shineT < 1.0)
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: CustomPaint(
+                                                    painter: _ChromeSheenPainter(
+                                                      progress: shineT,
+                                                      isDark: isDark,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
                                           ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-
-                        // 2. Refined slanted lockup: "VYRA" / "by Aashu" (clears early before ring).
-                        if (brandingFade > 0.01)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: bottomPad + 40,
-                            child: Opacity(
-                              opacity: brandingFade,
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Transform(
-                                      transform: Matrix4.skewX(-0.18),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        'VYRA',
-                                        style: TextStyle(
-                                          fontSize: 28,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 3.2,
-                                          height: 1.0,
-                                          color: isDark
-                                              ? Colors.white
-                                              : const Color(0xFF111114),
-                                          decoration: TextDecoration.none,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 5),
-                                    Transform(
-                                      transform: Matrix4.skewX(-0.14),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        'by Aashu',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 1.8,
-                                          height: 1.0,
-                                          color: isDark
-                                              ? const Color(0xFFB4B4C2)
-                                              : const Color(0xFF5A5A66),
-                                          decoration: TextDecoration.none,
+
+                                  // Tiny muted tracked BY AASHU subtitle
+                                  if (subT > 0.01)
+                                    Positioned(
+                                      bottom: 10,
+                                      left: 0,
+                                      right: 0,
+                                      child: Opacity(
+                                        opacity: subT,
+                                        child: Transform.translate(
+                                          offset: Offset(0, (1.0 - subT) * 6.0),
+                                          child: Text(
+                                            'BY AASHU',
+                                            textAlign: TextAlign.center,
+                                            maxLines: 1,
+                                            style: TextStyle(
+                                              color: subColor,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 3.6,
+                                              height: 1.0,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
+                                ],
                               ),
                             ),
                           ),
-
-                        // 3. Calm centered 116×116 transparent VYRA logo (sheen + clean early exit).
-                        if (logoOpacity > 0.01)
-                          Center(
-                            child: Opacity(
-                              opacity: logoOpacity,
-                              child: Transform.scale(
-                                scale: logoScale,
-                                child: _TransparentSplashLogo(
-                                  color: logoColor,
-                                  glossProgress: pRaw <= 0.0 ? glossT : 0.0,
-                                ),
-                              ),
-                            ),
-                          ),
-
-                        // 4. Exact 3-ring concentric optical RGB/Prism chromatic dispersion edge.
-                        if (pRaw > 0.0 && pRaw < 1.0)
-                          SizedBox.expand(
-                            child: CustomPaint(
-                              key: const ValueKey('splash_triple_prism_rings'),
-                              painter: _TriplePrismRingPainter(
-                                center: center,
-                                radius: holeRadius,
-                                progress: pRaw,
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                );
-              },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -293,222 +375,414 @@ class _VyraSplashRevealState extends ConsumerState<VyraSplashReveal>
   }
 }
 
-class _TransparentSplashLogo extends StatelessWidget {
-  const _TransparentSplashLogo({
-    required this.color,
-    required this.glossProgress,
+class _ChromaticLogoMark extends StatelessWidget {
+  const _ChromaticLogoMark({
+    super.key,
+    required this.size,
+    required this.fgColor,
+    required this.cyanColor,
+    required this.coralColor,
+    required this.splitOffsetX,
+    required this.glintProgress,
   });
 
-  final Color color;
-  final double glossProgress;
+  final double size;
+  final Color fgColor;
+  final Color cyanColor;
+  final Color coralColor;
+  final double splitOffsetX;
+  final double glintProgress;
+
+  Widget _tintedMark(Color color, double opacity) => Opacity(
+        opacity: opacity,
+        child: ColorFiltered(
+          colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+          child: Image.asset(
+            'assets/images/vyra_splash_logo.png',
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final mark = SizedBox.square(
-      dimension: 116,
-      child: ColorFiltered(
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-        child: Image.asset(
-          'assets/images/vyra_splash_logo.png',
-          width: 116,
-          height: 116,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => const CustomPaint(
-            painter: _SplashDoubleNoteFallbackPainter(color: Colors.white),
+    final showSplit = splitOffsetX.abs() > 0.3;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          if (showSplit) ...[
+            Transform.translate(
+              offset: Offset(-splitOffsetX, 0),
+              child: _tintedMark(cyanColor, 0.72),
+            ),
+            Transform.translate(
+              offset: Offset(splitOffsetX, 0),
+              child: _tintedMark(coralColor, 0.72),
+            ),
+          ],
+          _tintedMark(fgColor, 1.0),
+          if (glintProgress > 0.0 && glintProgress < 1.0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ClipRect(
+                  child: CustomPaint(
+                    painter: _ChromeSheenPainter(
+                      progress: glintProgress,
+                      isDark: fgColor.computeLuminance() > 0.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KineticLetter extends StatelessWidget {
+  const _KineticLetter({
+    super.key,
+    required this.letter,
+    required this.progress,
+    required this.isLast,
+    required this.rightGap,
+    required this.fgColor,
+    required this.cyanColor,
+    required this.coralColor,
+  });
+
+  final String letter;
+  final double progress;
+  final bool isLast;
+  final double rightGap;
+  final Color fgColor;
+  final Color cyanColor;
+  final Color coralColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (progress <= 0.001) {
+      return Padding(
+        padding: EdgeInsets.only(right: rightGap),
+        child: Opacity(
+          opacity: 0.0,
+          child: Text(
+            letter,
+            style: TextStyle(
+              color: fgColor,
+              fontSize: 32,
+              fontWeight: FontWeight.w800,
+              height: 1.0,
+              decoration: TextDecoration.none,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final ease = Curves.easeOutExpo.transform(progress);
+    final dy = (1.0 - ease) * 28.0;
+    final scaleY = ui.lerpDouble(isLast ? 1.24 : 1.18, 1.0, ease)!;
+    final chromaDx = progress < 0.7
+        ? (1.0 - (progress / 0.7)) * (isLast ? 4.5 : 3.2)
+        : 0.0;
+
+    final baseStyle = TextStyle(
+      color: fgColor,
+      fontSize: 32,
+      fontWeight: FontWeight.w800,
+      height: 1.0,
+      decoration: TextDecoration.none,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(right: rightGap),
+      child: ClipRect(
+        child: SizedBox(
+          height: 36,
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              if (chromaDx > 0.25) ...[
+                Transform.translate(
+                  offset: Offset(-chromaDx, dy),
+                  child: Transform.scale(
+                    scaleY: scaleY,
+                    child: Text(
+                      letter,
+                      style: baseStyle.copyWith(
+                        color: cyanColor.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                ),
+                Transform.translate(
+                  offset: Offset(chromaDx, dy),
+                  child: Transform.scale(
+                    scaleY: scaleY,
+                    child: Text(
+                      letter,
+                      style: baseStyle.copyWith(
+                        color: coralColor.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              Transform.translate(
+                offset: Offset(0, dy),
+                child: Transform.scale(
+                  scaleY: scaleY,
+                  child: Opacity(
+                    opacity: (progress * 1.8).clamp(0.0, 1.0),
+                    child: Text(letter, style: baseStyle),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+}
 
-    if (glossProgress <= 0.0 || glossProgress >= 1.0) {
-      return mark;
+class _SparkSeed {
+  const _SparkSeed({
+    required this.angle,
+    required this.dist,
+    required this.size,
+    required this.speed,
+  });
+
+  final double angle;
+  final double dist;
+  final double size;
+  final double speed;
+}
+
+class _VfxEnergyPainter extends CustomPainter {
+  const _VfxEnergyPainter({
+    required this.flareProgress,
+    required this.ringProgress,
+    required this.haloAlpha,
+    required this.cursorProgress,
+    required this.wordRevealActive,
+    required this.sparks,
+    required this.isDark,
+    required this.fgColor,
+    required this.cyanColor,
+    required this.coralColor,
+  });
+
+  final double flareProgress;
+  final double ringProgress;
+  final double haloAlpha;
+  final double cursorProgress;
+  final bool wordRevealActive;
+  final List<_SparkSeed> sparks;
+  final bool isDark;
+  final Color fgColor;
+  final Color cyanColor;
+  final Color coralColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+
+    // Subtle dying ambient energy halo behind lockup
+    if (haloAlpha > 0.005) {
+      final haloRect = Rect.fromCircle(center: center, radius: 155);
+      canvas.drawCircle(
+        center,
+        155,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              coralColor.withValues(alpha: haloAlpha),
+              cyanColor.withValues(alpha: haloAlpha * 0.28),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.50, 1.0],
+          ).createShader(haloRect),
+      );
     }
 
-    return ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (rect) {
-        final shift = -1.35 + glossProgress * 2.7;
-        return LinearGradient(
-          begin: Alignment(shift - 0.36, shift - 0.36),
-          end: Alignment(shift + 0.36, shift + 0.36),
+    // Beat 1: Horizontal anamorphic light-streak flare
+    if (flareProgress > 0.0 && flareProgress < 1.0) {
+      final double widthFactor;
+      final double alpha;
+      if (flareProgress < 0.45) {
+        final k = Curves.easeOutExpo.transform(flareProgress / 0.45);
+        widthFactor = k;
+        alpha = ui.lerpDouble(0.3, 1.0, k)!;
+      } else {
+        final k = Curves.easeInCubic.transform((flareProgress - 0.45) / 0.55);
+        widthFactor = (1.0 - k * 0.96).clamp(0.04, 1.0);
+        alpha = (1.0 - k).clamp(0.0, 1.0);
+      }
+
+      final halfW = (size.width * 0.48) * widthFactor;
+      final lineRect = Rect.fromCenter(
+        center: center,
+        width: math.max(8.0, halfW * 2),
+        height: 4.0,
+      );
+      canvas.drawRect(
+        lineRect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: [
+              Colors.transparent,
+              cyanColor.withValues(alpha: alpha * 0.72),
+              fgColor.withValues(alpha: alpha),
+              coralColor.withValues(alpha: alpha * 0.72),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.25, 0.50, 0.75, 1.0],
+          ).createShader(lineRect),
+      );
+      // Hot center ignition node
+      canvas.drawCircle(
+        center,
+        3.5 + (1.0 - widthFactor) * 4.5,
+        Paint()..color = fgColor.withValues(alpha: alpha * 0.90),
+      );
+    }
+
+    // Beat 1: Expanding thin energy shockwave ring + radial spark dust
+    if (ringProgress > 0.0 && ringProgress < 1.0) {
+      final ease = Curves.easeOutCubic.transform(ringProgress);
+      final ringAlpha = (1.0 - ease).clamp(0.0, 1.0);
+      final radius = 16.0 + ease * 138.0;
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (2.4 * (1.0 - ease)).clamp(0.5, 2.4)
+          ..color = (isDark ? fgColor : coralColor)
+              .withValues(alpha: ringAlpha * (isDark ? 0.52 : 0.40)),
+      );
+
+      // Radial spark dust particles with drag decay
+      for (final s in sparks) {
+        final d = s.dist * Curves.easeOutQuart.transform((ringProgress * s.speed).clamp(0.0, 1.0));
+        final pos = center + Offset(math.cos(s.angle) * d, math.sin(s.angle) * d);
+        final pAlpha = (ringAlpha * 0.85).clamp(0.0, 1.0);
+        canvas.drawCircle(
+          pos,
+          s.size * (1.0 - ease * 0.45),
+          Paint()
+            ..color = (s.angle > 3.1 ? coralColor : cyanColor)
+                .withValues(alpha: pAlpha),
+        );
+      }
+    }
+
+    // Beat 3: Thin glowing kinetic light cursor sweeping with V · Y · R · A
+    if (wordRevealActive && cursorProgress > 0.0 && cursorProgress < 1.0) {
+      final cx = (size.width / 2) - 26.0 + cursorProgress * 144.0;
+      final cy = (size.height / 2) - 4.0;
+      final cAlpha = math.sin(cursorProgress * math.pi).clamp(0.0, 1.0);
+      canvas.drawLine(
+        Offset(cx, cy - 22),
+        Offset(cx, cy + 20),
+        Paint()
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round
+          ..color = coralColor.withValues(alpha: cAlpha * 0.90),
+      );
+      canvas.drawCircle(
+        Offset(cx, cy - 22),
+        2.0,
+        Paint()..color = fgColor.withValues(alpha: cAlpha * 0.95),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _VfxEnergyPainter old) =>
+      old.flareProgress != flareProgress ||
+      old.ringProgress != ringProgress ||
+      old.haloAlpha != haloAlpha ||
+      old.cursorProgress != cursorProgress ||
+      old.wordRevealActive != wordRevealActive ||
+      old.isDark != isDark;
+}
+
+class _ChromeSheenPainter extends CustomPainter {
+  const _ChromeSheenPainter({
+    required this.progress,
+    required this.isDark,
+  });
+
+  final double progress;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = ui.lerpDouble(-size.width * 0.35, size.width * 1.25, progress)!;
+    final bandW = size.width * 0.28;
+    final rect = Rect.fromLTWH(x - bandW / 2, 0, bandW, size.height);
+    final path = Path()
+      ..moveTo(rect.left + 10, rect.top)
+      ..lineTo(rect.right + 10, rect.top)
+      ..lineTo(rect.right - 10, rect.bottom)
+      ..lineTo(rect.left - 10, rect.bottom)
+      ..close();
+    final sheenColor = isDark ? Colors.white : const Color(0xFFFFFFFF);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = LinearGradient(
           colors: [
-            Colors.white.withValues(alpha: 0.0),
-            Colors.white.withValues(alpha: 0.78),
-            Colors.white.withValues(alpha: 0.0),
+            sheenColor.withValues(alpha: 0.0),
+            sheenColor.withValues(alpha: isDark ? 0.42 : 0.65),
+            sheenColor.withValues(alpha: 0.0),
           ],
-          stops: const [0.0, 0.5, 1.0],
-        ).createShader(rect);
-      },
-      child: mark,
+        ).createShader(rect),
     );
   }
-}
-
-class _InverseCircleClipper extends CustomClipper<Path> {
-  const _InverseCircleClipper({
-    required this.center,
-    required this.radius,
-  });
-
-  final Offset center;
-  final double radius;
 
   @override
-  Path getClip(Size size) {
-    final outer = Path()..addRect(Offset.zero & size);
-    if (radius <= 0.5) return outer;
-    final hole = Path()
-      ..addOval(Rect.fromCircle(center: center, radius: radius));
-    return Path.combine(PathOperation.difference, outer, hole);
-  }
-
-  @override
-  bool shouldReclip(covariant _InverseCircleClipper old) =>
-      old.radius != radius || old.center != center;
+  bool shouldRepaint(covariant _ChromeSheenPainter old) =>
+      old.progress != progress || old.isDark != isDark;
 }
 
-/// Exact 3-ring concentric RGB/Prism chromatic dispersion perimeter:
-/// - Outer (`r + 2.4px`, `2.4px`): Magenta-Pink `#FF2D78`
-/// - Middle (`r`, `2.6px`): Electric Cobalt-Blue `#2563EB`
-/// - Inner (`r - 2.4px`, `2.2px`): Luminous Aqua-Cyan `#00D8FF`
-/// - Specular white core hairline (`r - 0.5px`, `White 40%`, `1.0px`)
-class _TriplePrismRingPainter extends CustomPainter {
-  const _TriplePrismRingPainter({
-    required this.center,
-    required this.radius,
-    required this.progress,
-  });
+class _IrisRevealClipper extends CustomClipper<Path> {
+  const _IrisRevealClipper({required this.progress});
 
-  final Offset center;
-  final double radius;
   final double progress;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (radius <= 1.5) return;
-    final alpha = progress <= 0.86
-        ? 1.0
-        : (1.0 - (progress - 0.86) / 0.14).clamp(0.0, 1.0);
-
-    canvas.drawCircle(
-      center,
-      radius + 2.4,
-      Paint()
-        ..color = const Color(0xFFFF2D78).withValues(alpha: 0.28 * alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0),
-    );
-
-    canvas.drawCircle(
-      center,
-      radius + 2.4,
-      Paint()
-        ..color = const Color(0xFFFF2D78).withValues(alpha: alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..isAntiAlias = true,
-    );
-
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = const Color(0xFF2563EB).withValues(alpha: alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..isAntiAlias = true,
-    );
-
-    if (radius > 2.8) {
-      canvas.drawCircle(
-        center,
-        radius - 2.4,
-        Paint()
-          ..color = const Color(0xFF00D8FF).withValues(alpha: alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
-          ..isAntiAlias = true,
+  Path getClip(Size size) {
+    final full = Path()..addRect(Offset.zero & size);
+    if (progress <= 0.001) return full;
+    final maxR = math.sqrt(
+          size.width * size.width + size.height * size.height,
+        ) *
+        0.58;
+    final hole = Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: Offset(size.width / 2, size.height / 2),
+          radius: maxR * progress,
+        ),
       );
-    }
-
-    if (radius > 1.0) {
-      canvas.drawCircle(
-        center,
-        radius - 0.5,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.40 * alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..isAntiAlias = true,
-      );
-    }
+    return Path.combine(PathOperation.difference, full, hole);
   }
 
   @override
-  bool shouldRepaint(covariant _TriplePrismRingPainter old) =>
-      old.radius != radius || old.progress != progress;
-}
-
-/// Crisp bold tilted double eighth-note (♫) vector fallback if image asset is absent.
-class _SplashDoubleNoteFallbackPainter extends CustomPainter {
-  const _SplashDoubleNoteFallbackPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide / 100.0;
-    canvas.save();
-    canvas.scale(s, s);
-
-    final fill = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-
-    final stem = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9.0
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-
-    final beam = Path()
-      ..moveTo(31.0, 22.0)
-      ..quadraticBezierTo(56.0, 12.0, 79.0, 10.5)
-      ..quadraticBezierTo(84.0, 10.0, 84.0, 16.0)
-      ..lineTo(84.0, 28.0)
-      ..quadraticBezierTo(57.0, 30.0, 31.0, 40.0)
-      ..close();
-    canvas.drawPath(beam, fill);
-
-    canvas.drawLine(const Offset(35.0, 30.0), const Offset(35.0, 71.0), stem);
-    canvas.drawLine(const Offset(79.5, 19.0), const Offset(79.5, 62.0), stem);
-
-    canvas.save();
-    canvas.translate(25.5, 74.5);
-    canvas.rotate(-0.34);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 28.0, height: 22.0),
-      fill,
-    );
-    canvas.restore();
-
-    canvas.save();
-    canvas.translate(70.0, 65.5);
-    canvas.rotate(-0.34);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: 28.0, height: 22.0),
-      fill,
-    );
-    canvas.restore();
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _SplashDoubleNoteFallbackPainter old) =>
-      old.color != color;
+  bool shouldReclip(covariant _IrisRevealClipper old) =>
+      old.progress != progress;
 }

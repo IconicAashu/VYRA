@@ -19,6 +19,7 @@ import '../../ui/components/vyra_stretchy_hero_scaffold.dart';
 import '../../ui/components/vyra_view_mode_switcher.dart';
 import '../../ui/theme/vyra_motion.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../../widgets/vyra_ios_menu.dart';
 
 enum _FolderSort {
   name('Name'),
@@ -419,7 +420,7 @@ class _FoldersScreenState extends ConsumerState<FoldersScreen> {
                             colors: isDark
                                 ? [
                                     topTheme.flapEnd.withValues(alpha: 0.42),
-                                    const Color(0xFF1A1A22),
+                                    const Color(0xFF0C0C10),
                                   ]
                                 : [
                                     topTheme.badgeBgLight,
@@ -1375,51 +1376,34 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   }
 
   void _showFolderMoreMenu(List<Song> songs) {
-    final tokens = VyraTheme.of(context);
-    showModalBottomSheet<void>(
+    showVyraIosMenuSheet<void>(
       context: context,
-      useRootNavigator: true,
-      backgroundColor: tokens.isDark ? const Color(0xFF1E1E24) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      header: VyraIosMenuHeader(
+        title: widget.folder.name,
+        subtitle: '${songs.length} ${songs.length == 1 ? 'song' : 'songs'}',
+        leadingIcon: Icons.folder_rounded,
       ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.shuffle_rounded, color: tokens.textPrimary),
-              title: Text(
-                'Shuffle folder',
-                style: TextStyle(color: tokens.textPrimary),
-              ),
-              onTap: () {
-                Navigator.pop(ctx);
-                if (songs.isEmpty) return;
-                final shuffled = List<Song>.of(songs)..shuffle();
-                ref.read(vyraAudioHandlerProvider).playQueue(shuffled);
-              },
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.visibility_off_outlined,
-                color: tokens.textPrimary,
-              ),
-              title: Text(
-                'Toggle hide folder',
-                style: TextStyle(color: tokens.textPrimary),
-              ),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await ref
-                    .read(vyraViewPrefsProvider.notifier)
-                    .toggleHiddenFolder(widget.folder.path);
-                if (mounted) Navigator.pop(context);
-              },
-            ),
-          ],
+      items: [
+        VyraIosMenuItem(
+          label: 'Shuffle folder',
+          icon: Icons.shuffle_rounded,
+          onTap: () {
+            if (songs.isEmpty) return;
+            final shuffled = List<Song>.of(songs)..shuffle();
+            ref.read(vyraAudioHandlerProvider).playQueue(shuffled);
+          },
         ),
-      ),
+        VyraIosMenuItem(
+          label: 'Toggle hide folder',
+          icon: Icons.visibility_off_outlined,
+          onTap: () async {
+            await ref
+                .read(vyraViewPrefsProvider.notifier)
+                .toggleHiddenFolder(widget.folder.path);
+            if (mounted) Navigator.pop(context);
+          },
+        ),
+      ],
     );
   }
 
@@ -1559,39 +1543,34 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  PopupMenuButton<_FolderTrackSort>(
-                    color: isDark ? const Color(0xFF23222A) : Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    onSelected: (opt) => setState(() {
-                      if (_sort == opt) {
-                        _asc = !_asc;
-                      } else {
-                        _sort = opt;
-                        _asc = true;
-                      }
-                    }),
-                    itemBuilder: (_) => _FolderTrackSort.values
-                        .map(
-                          (opt) => PopupMenuItem(
-                            value: opt,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(opt.label),
-                                if (_sort == opt)
-                                  Icon(
-                                    _asc
-                                        ? Icons.arrow_upward_rounded
-                                        : Icons.arrow_downward_rounded,
-                                    size: 16,
-                                  ),
-                              ],
-                            ),
+                  GestureDetector(
+                    onTap: () => showVyraIosMenuSheet<void>(
+                      context: context,
+                      header: const VyraIosMenuHeader(
+                        title: 'Sort Tracks',
+                        leadingIcon: Icons.sort_rounded,
+                      ),
+                      items: [
+                        for (final opt in _FolderTrackSort.values)
+                          VyraIosMenuItem(
+                            label: opt.label,
+                            icon: _sort == opt
+                                ? (_asc
+                                    ? Icons.arrow_upward_rounded
+                                    : Icons.arrow_downward_rounded)
+                                : Icons.sort_rounded,
+                            isSelected: _sort == opt,
+                            onTap: () => setState(() {
+                              if (_sort == opt) {
+                                _asc = !_asc;
+                              } else {
+                                _sort = opt;
+                                _asc = true;
+                              }
+                            }),
                           ),
-                        )
-                        .toList(),
+                      ],
+                    ),
                     child: Container(
                       height: 32,
                       padding: const EdgeInsets.symmetric(horizontal: 11),

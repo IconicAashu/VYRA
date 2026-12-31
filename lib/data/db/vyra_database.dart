@@ -746,9 +746,34 @@ class VyraDatabase {
   // Recent Plays
   // ---------------------------------------------------------------------------
 
-  Future<void> recordRecentPlay(String songId) async {
+  static const int _recentPlayDebounceMs = 20000;
+
+  Future<void> recordRecentPlay(
+    String songId, {
+    bool dedupWindow = true,
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db.transaction((txn) async {
+      // Guard against duplicate playback-start callbacks logging the exact same
+      // song twice within 20s (e.g. dual listeners on play + engine transition).
+      if (dedupWindow) {
+        final latest = await txn.rawQuery(
+          '''
+          SELECT song_id, played_at_ms
+          FROM listening_sessions
+          ORDER BY played_at_ms DESC, id DESC
+          LIMIT 1
+          ''',
+        );
+        if (latest.isNotEmpty) {
+          final lastId = latest.first['song_id'] as String?;
+          final lastAt = (latest.first['played_at_ms'] as num?)?.toInt() ?? 0;
+          if (lastId == songId && (now - lastAt).abs() < _recentPlayDebounceMs) {
+            return;
+          }
+        }
+      }
+
       await txn.rawInsert(
         '''
         INSERT INTO recent_plays (song_id, played_at_ms, play_count)
@@ -1274,6 +1299,31 @@ class VyraDatabase {
       }
     }
     return counts;
+  }
+
+  Future<List<int>> getHourlyListenedMs() async {
+    final totals = List<int>.filled(24, 0);
+    final rows = await _db.query('hourly_plays');
+    for (final row in rows) {
+      final h = (row['hour'] as int?) ?? -1;
+      if (h >= 0 && h < 24) {
+        totals[h] = (row['listened_ms'] as int?) ?? 0;
+      }
+    }
+    return totals;
+  }
+
+  Future<List<int>> getListeningSessionTimestamps({int limit = 500}) async {
+    final rows = await _db.query(
+      'listening_sessions',
+      columns: ['played_at_ms'],
+      orderBy: 'played_at_ms ASC',
+      limit: limit,
+    );
+    return rows
+        .map((r) => (r['played_at_ms'] as int?) ?? 0)
+        .where((t) => t > 0)
+        .toList(growable: false);
   }
 
   // ---------------------------------------------------------------------------

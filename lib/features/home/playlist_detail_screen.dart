@@ -17,6 +17,7 @@ import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/components/vyra_song_row.dart';
 import '../../ui/components/vyra_stretchy_hero_scaffold.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../../widgets/vyra_ios_menu.dart';
 
 /// Full PlaylistDetailScreen (hosted inside the tab's nested Navigator — NO duplicate dock!):
 /// - When **empty**: clean compact header (`topPad + 108px`) so the 3-layer fanned
@@ -370,148 +371,63 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     Playlist playlist,
     List<Song> allSongs,
   ) async {
-    final tokens = VyraTheme.of(context);
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
     final hasCustomCover = playlist.customCoverPath != null &&
         playlist.customCoverPath!.isNotEmpty;
-    await showModalBottomSheet<void>(
+    final firstSong = allSongs
+        .where((s) => playlist.songs.any((ps) => ps.id == s.id))
+        .firstOrNull;
+    await showVyraIosMenuSheet<void>(
       context: context,
-      useRootNavigator: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: EdgeInsets.fromLTRB(12, 0, 12, bottomPad + 16),
-        decoration: BoxDecoration(
-          color: tokens.isDark ? const Color(0xFF1E1E24) : Colors.white,
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(
-            color: tokens.isDark
-                ? Colors.white.withValues(alpha: 0.12)
-                : Colors.black.withValues(alpha: 0.06),
-            width: 0.75,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color:
-                  Colors.black.withValues(alpha: tokens.isDark ? 0.45 : 0.14),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(25),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: tokens.isDark
-                      ? Colors.white.withValues(alpha: 0.24)
-                      : Colors.black.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(50),
-                ),
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                leading: Icon(Icons.image_outlined, color: tokens.textPrimary),
-                title: Text(
-                  'Change cover photo',
-                  style: TextStyle(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickCustomCover(context, ref, playlist);
-                },
-              ),
-              if (hasCustomCover)
-                ListTile(
-                  leading: Icon(
-                    Icons.hide_image_outlined,
-                    color: tokens.textPrimary,
-                  ),
-                  title: Text(
-                    'Remove custom cover',
-                    style: TextStyle(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w600,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await ref
-                        .read(playlistsProvider.notifier)
-                        .updateCustomCover(playlist.id, null);
-                    ref
-                        .read(vyraToastProvider.notifier)
-                        .show('Custom cover removed');
-                  },
-                ),
-              ListTile(
-                leading: Icon(Icons.edit_outlined, color: tokens.textPrimary),
-                title: Text(
-                  'Rename playlist',
-                  style: TextStyle(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _renamePlaylistDialog(context, ref, playlist);
-                },
-              ),
-              ListTile(
-                leading: Icon(Icons.add_rounded, color: tokens.textPrimary),
-                title: Text(
-                  'Add songs',
-                  style: TextStyle(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openAddSongs(context, ref, playlist, allSongs);
-                },
-              ),
-              ListTile(
-                leading:
-                    Icon(Icons.delete_outline_rounded, color: tokens.error),
-                title: Text(
-                  'Delete playlist',
-                  style: TextStyle(
-                    color: tokens.error,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await ref
-                      .read(playlistsProvider.notifier)
-                      .delete(playlist.id);
-                  if (context.mounted) Navigator.pop(context);
-                  ref.read(vyraToastProvider.notifier).show('Playlist deleted');
-                },
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-          ),
-        ),
+      header: VyraIosMenuHeader(
+        artworkPath: hasCustomCover ? playlist.customCoverPath : null,
+        song: hasCustomCover ? null : firstSong,
+        title: playlist.title,
+        subtitle:
+            '${playlist.songs.length} ${playlist.songs.length == 1 ? 'song' : 'songs'}',
+        leadingIcon: Icons.queue_music_rounded,
       ),
+      items: [
+        VyraIosMenuItem(
+          label: 'Change cover photo',
+          icon: Icons.image_outlined,
+          onTap: () => _pickCustomCover(context, ref, playlist),
+        ),
+        if (hasCustomCover)
+          VyraIosMenuItem(
+            label: 'Remove custom cover',
+            icon: Icons.hide_image_outlined,
+            onTap: () async {
+              await ref
+                  .read(playlistsProvider.notifier)
+                  .updateCustomCover(playlist.id, null);
+              ref
+                  .read(vyraToastProvider.notifier)
+                  .show('Custom cover removed');
+            },
+          ),
+        VyraIosMenuItem(
+          label: 'Rename playlist',
+          icon: Icons.edit_outlined,
+          onTap: () => _renamePlaylistDialog(context, ref, playlist),
+        ),
+        VyraIosMenuItem(
+          label: 'Add songs',
+          icon: Icons.add_rounded,
+          onTap: () => _openAddSongs(context, ref, playlist, allSongs),
+        ),
+      ],
+      destructiveItems: [
+        VyraIosMenuItem(
+          label: 'Delete playlist',
+          icon: Icons.delete_outline_rounded,
+          isDestructive: true,
+          onTap: () async {
+            await ref.read(playlistsProvider.notifier).delete(playlist.id);
+            if (context.mounted) Navigator.pop(context);
+            ref.read(vyraToastProvider.notifier).show('Playlist deleted');
+          },
+        ),
+      ],
     );
   }
 }

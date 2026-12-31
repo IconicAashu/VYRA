@@ -1,24 +1,30 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/models/models.dart';
 import '../../data/backup/vyra_backup_service.dart';
 import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/vyra_pill_toast.dart';
-import '../../ui/components/vyra_press_scale.dart';
+import '../../ui/theme/vyra_motion.dart';
 import '../../ui/theme/vyra_theme.dart';
 import '../equalizer/equalizer_controller.dart';
 import '../equalizer/unified_equalizer_content.dart';
 import '../lyrics/lyrics_repository.dart';
 import 'about_developer_screen.dart';
 import 'about_screen.dart';
+import 'vyra_developer_info.dart';
+import 'vyra_ios_grouped.dart';
 
-/// Cohesive plush Settings hub matching Home, Library, and Songs in both
-/// Light (`#FFFFFF`) and Dark (`#0A0A0D`) modes.
+/// Authentic **Apple iOS 17/18 Inset Grouped** Settings hub matching
+/// [AboutScreen] and [AboutDeveloperScreen].
 ///
-/// NOTE: `AboutScreen` and `AboutDeveloperScreen` are intentionally kept 100% untouched.
-class SettingsScreen extends ConsumerWidget {
+/// Strict zero-duplication ownership: Settings exposes the single `ABOUT` card
+/// with **About VYRA** and **About Developer** gateways (no duplicate update
+/// checker, repo, licenses, email, GitHub, or Telegram entries).
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   static String _themeLabel(VyraThemeMode mode) => switch (mode) {
@@ -33,782 +39,280 @@ class SettingsScreen extends ConsumerWidget {
       };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = VyraTheme.of(context);
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  String _versionName = '5.1.0';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (!mounted || info.version.isEmpty) return;
+      setState(() => _versionName = info.version);
+    });
+  }
+
+  void _open(BuildContext context, Widget page) {
+    final settings = ref.read(vyraSettingsProvider);
+    ref
+        .read(vyraPlatformBridgeProvider)
+        .triggerHaptic(type: 'click', enabled: settings.hapticFeedbackEnabled);
+    Navigator.push(context, vyraPushRoute<void>(page));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = VyraIosPalette.of(context);
     final settings = ref.watch(vyraSettingsProvider);
-    final eqEnabled = ref.watch(equalizerProvider.select((e) => e.masterEnabled));
-    final bridge = ref.read(vyraPlatformBridgeProvider);
-    final haptics = settings.hapticFeedbackEnabled;
+    final eqEnabled =
+        ref.watch(equalizerProvider.select((e) => e.masterEnabled));
 
-    void open(Widget page) {
-      bridge.triggerHaptic(type: 'click', enabled: haptics);
-      _push(context, page);
-    }
-
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Settings',
-      titleSize: 30,
       children: [
-        const _SettingsEyebrow('LOOK & EXPERIENCE'),
-        _SettingsGroupCard(
+        VyraIosSectionHeader('Appearance', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsBadgeRow(
-              icon: Icons.palette_rounded,
-              badgeColor: const Color(0xFF6366F1),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF0A84FF),
+                icon: Icons.palette_rounded,
+              ),
               title: 'Appearance & Theme',
-              subtitle: 'Theme, accent colors & app icon',
-              trailingChip: _SettingsPillChip(label: _themeLabel(settings.themeMode)),
-              onTap: () => open(const _AppearanceSettingsPage()),
+              trailing: VyraIosValueText(
+                SettingsScreen._themeLabel(settings.themeMode),
+                palette: palette,
+              ),
+              onTap: () => _open(context, const _AppearanceSettingsPage()),
             ),
-            const _SettingsCardDivider(),
-            _SettingsBadgeRow(
-              icon: Icons.home_rounded,
-              badgeColor: const Color(0xFFF97316),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF5E5CE6),
+                icon: Icons.home_rounded,
+              ),
               title: 'Home',
-              subtitle: 'Customize sections & banners',
-              onTap: () => open(const _HomeSettingsPage()),
+              onTap: () => _open(context, const _HomeSettingsPage()),
             ),
           ],
         ),
 
-        const _SettingsEyebrow('AUDIO & PLAYBACK'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Playback', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsBadgeRow(
-              icon: Icons.play_circle_rounded,
-              badgeColor: const Color(0xFFEC4899),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF453A),
+                icon: Icons.play_arrow_rounded,
+                iconSize: 19,
+              ),
               title: 'Player',
-              subtitle: 'Player style, duration & haptics',
-              trailingChip: _SettingsPillChip(label: _playerLabel(settings.playerUiStyle)),
-              onTap: () => open(const _PlayerSettingsPage()),
+              trailing: VyraIosValueText(
+                SettingsScreen._playerLabel(settings.playerUiStyle),
+                palette: palette,
+              ),
+              onTap: () => _open(context, const _PlayerSettingsPage()),
             ),
-            const _SettingsCardDivider(),
-            _SettingsBadgeRow(
-              icon: Icons.equalizer_rounded,
-              badgeColor: const Color(0xFF8B5CF6),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF375F),
+                icon: Icons.equalizer_rounded,
+              ),
               title: 'Equalizer',
-              subtitle: '9-band EQ, effects, reverb & 8D audio',
-              trailingChip: _SettingsStatusDotChip(enabled: eqEnabled),
-              onTap: () => open(const _EqualizerSettingsPage()),
+              trailing: VyraIosValueText(
+                eqEnabled ? 'ON' : 'OFF',
+                palette: palette,
+              ),
+              onTap: () => _open(context, const _EqualizerSettingsPage()),
             ),
-            const _SettingsCardDivider(),
-            _SettingsBadgeRow(
-              icon: Icons.lyrics_rounded,
-              badgeColor: const Color(0xFF06B6D4),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF30B0C7),
+                icon: Icons.subtitles_rounded,
+              ),
               title: 'Lyrics',
-              subtitle: 'Auto-sync, online & .lrc cache',
-              onTap: () => open(const _LyricsSettingsPage()),
+              onTap: () => _open(context, const _LyricsSettingsPage()),
             ),
           ],
         ),
 
-        const _SettingsEyebrow('LIBRARY & DATA'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Library & Data', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsBadgeRow(
-              icon: Icons.library_music_rounded,
-              badgeColor: const Color(0xFF10B981),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF9F0A),
+                icon: Icons.library_music_rounded,
+              ),
               title: 'Library',
-              subtitle: 'Scan, duration filter & recordings',
-              onTap: () => open(const _LibrarySettingsPage()),
+              onTap: () => _open(context, const _LibrarySettingsPage()),
             ),
-            const _SettingsCardDivider(),
-            _SettingsBadgeRow(
-              icon: Icons.backup_rounded,
-              badgeColor: const Color(0xFFF59E0B),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF30D158),
+                icon: Icons.backup_rounded,
+              ),
               title: 'Backup and restore',
-              subtitle: 'Export or import JSON backups',
-              onTap: () => open(const _BackupRestoreSettingsPage()),
+              onTap: () => _open(context, const _BackupRestoreSettingsPage()),
             ),
           ],
         ),
 
-        const _SettingsEyebrow('ABOUT'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('About', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsBadgeRow(
-              icon: Icons.info_rounded,
-              badgeColor: const Color(0xFF64748B),
-              title: 'About',
-              subtitle: 'VYRA by Aashu & updates',
-              onTap: () => open(const AboutScreen()),
-            ),
-            const _SettingsCardDivider(startIndent: 72),
-            // Exact untouched About Developer destination with circular developer avatar
-            Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(24),
+            VyraIosRow(
+              palette: palette,
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: Image.asset(
+                  'assets/images/vyra_logo_default.png',
+                  width: 28,
+                  height: 28,
+                  fit: BoxFit.cover,
                 ),
-                onTap: () => open(const AboutDeveloperScreen()),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+              ),
+              title: 'About VYRA',
+              trailing: VyraIosValueText(
+                _versionName,
+                palette: palette,
+                tabular: true,
+              ),
+              onTap: () => _open(context, const AboutScreen()),
+            ),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: palette.isDark
+                        ? const Color(0x28FFFFFF)
+                        : const Color(0x18000000),
+                    width: 0.5,
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: tokens.isDark
-                                ? Colors.white.withValues(alpha: 0.16)
-                                : Colors.black.withValues(alpha: 0.08),
-                            width: 0.8,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: tokens.isDark ? 0.36 : 0.10,
-                              ),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: Image.asset(
-                            'assets/images/developer_avatar.jpg',
-                            width: 44,
-                            height: 44,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'About Developer',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w600,
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              'Aashu Kumar · GitHub & Contact',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tokens.textMuted,
-                                fontSize: 12.5,
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: tokens.textMuted,
-                        size: 21,
-                      ),
-                    ],
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/images/developer_avatar.jpg',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
                   ),
                 ),
               ),
+              title: 'About Developer',
+              subtitle: VyraDeveloperInfo.developerName,
+              onTap: () => _open(context, const AboutDeveloperScreen()),
             ),
           ],
         ),
       ],
     );
   }
-
-  static void _push(BuildContext context, Widget page) {
-    Navigator.push(
-      context,
-      PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => page,
-        transitionsBuilder: (_, anim, _, child) {
-          return FadeTransition(
-            opacity: anim,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.08, 0),
-                end: Offset.zero,
-              ).animate(
-                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
-              ),
-              child: child,
-            ),
-          );
-        },
-        transitionDuration: const Duration(milliseconds: 240),
-      ),
-    );
-  }
 }
 
 // -----------------------------------------------------------------------------
-// Shared Plush Settings Design System
+// Shared iOS Settings Scaffold (sticky VyraIosNavBar + elastic bounce scroll)
 // -----------------------------------------------------------------------------
 
-class _SettingsPageScaffold extends StatefulWidget {
-  const _SettingsPageScaffold({
+class _IosSettingsScaffold extends StatefulWidget {
+  const _IosSettingsScaffold({
     required this.title,
-    this.titleSize = 28,
     this.children,
     this.body,
   });
 
   final String title;
-  final double titleSize;
   final List<Widget>? children;
   final Widget? body;
 
   @override
-  State<_SettingsPageScaffold> createState() => _SettingsPageScaffoldState();
+  State<_IosSettingsScaffold> createState() => _IosSettingsScaffoldState();
 }
 
-class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
+class _IosSettingsScaffoldState extends State<_IosSettingsScaffold> {
   final _scrollController = ScrollController();
-  final _isScrolledNotifier = ValueNotifier<bool>(false);
-  bool _isScrolled = false;
+  final _scrolled = ValueNotifier<bool>(false);
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    if (widget.body != null) {
+      _scrolled.value = true;
+    }
   }
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
-    final s = _scrollController.offset > 10;
-    if (s != _isScrolled) {
-      _isScrolled = s;
-      _isScrolledNotifier.value = s;
-    }
+    final next = _scrollController.offset > 10;
+    if (next != _scrolled.value) _scrolled.value = next;
   }
 
   @override
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _isScrolledNotifier.dispose();
+    _scrolled.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
+    final palette = VyraIosPalette.of(context);
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
-      backgroundColor: tokens.canvas,
+      backgroundColor: palette.canvas,
       body: Stack(
         children: [
           if (widget.body != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(18, topPad + 64, 18, 16),
-                  child: Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tokens.textPrimary,
-                      fontSize: widget.titleSize,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      height: 1.15,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ),
-                Expanded(child: widget.body!),
-              ],
+            Padding(
+              padding: EdgeInsets.only(top: topPad + 46),
+              child: widget.body!,
             )
           else
-            Scrollbar(
+            ListView(
               controller: _scrollController,
-              thickness: 3,
-              radius: const Radius.circular(2),
-              child: ListView(
-                controller: _scrollController,
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                padding: EdgeInsets.fromLTRB(
-                  0,
-                  topPad + 64,
-                  0,
-                  bottomPad + 48,
-                ),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
-                    child: Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: tokens.textPrimary,
-                        fontSize: widget.titleSize,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                        height: 1.15,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  ...?widget.children,
-                ],
+              physics: vyraScrollPhysics,
+              padding: EdgeInsets.fromLTRB(
+                0,
+                topPad + 62,
+                0,
+                bottomPad + 40,
               ),
+              children: widget.children ?? const [],
             ),
-
-          // Soft top gradient scrim fading in cleanly on scroll > 10px
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topPad + 62,
-            child: IgnorePointer(
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _isScrolledNotifier,
-                builder: (_, scrolled, child) => AnimatedOpacity(
-                  opacity: scrolled ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 180),
-                  child: child,
-                ),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.0, 0.72, 1.0],
-                      colors: [
-                        tokens.canvas.withValues(alpha: 0.98),
-                        tokens.canvas.withValues(alpha: 0.92),
-                        tokens.canvas.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // Scroll-adaptive 42×42 frosted circular < Back pill
-          Positioned(
-            top: topPad + 10,
-            left: 16,
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _isScrolledNotifier,
-              builder: (_, scrolled, _) => VyraPressScale(
-                pressedScale: 0.90,
-                onTap: () => Navigator.maybePop(context),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: scrolled
-                        ? (isDark
-                            ? const Color(0xFF1E1E24).withValues(alpha: 0.94)
-                            : Colors.white.withValues(alpha: 0.94))
-                        : (isDark
-                            ? const Color(0xFF1A1A21).withValues(alpha: 0.72)
-                            : const Color(0xFFF3F3F7).withValues(alpha: 0.92)),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: scrolled ? 0.16 : 0.08)
-                          : Colors.black.withValues(alpha: scrolled ? 0.08 : 0.04),
-                      width: 0.75,
-                    ),
-                    boxShadow: scrolled
-                        ? [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.34 : 0.10,
-                              ),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Icon(
-                    Icons.chevron_left_rounded,
-                    size: 27,
-                    color: isDark
-                        ? const Color(0xFFF2F2F5)
-                        : const Color(0xFF1A1A1E),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsEyebrow extends StatelessWidget {
-  const _SettingsEyebrow(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: tokens.textMuted,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.0,
-          height: 1.2,
-          decoration: TextDecoration.none,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsGroupCard extends StatelessWidget {
-  const _SettingsGroupCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF16161C) : const Color(0xFFF3F3F7),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.045),
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.04),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(23.5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsCardDivider extends StatelessWidget {
-  const _SettingsCardDivider({this.startIndent = 66});
-  final double startIndent;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = VyraTheme.of(context).isDark;
-    return Padding(
-      padding: EdgeInsets.only(left: startIndent, right: 16),
-      child: Container(
-        height: 0.5,
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : Colors.black.withValues(alpha: 0.07),
-      ),
-    );
-  }
-}
-
-/// Minimalist strictly-monochrome Black & White Settings icon badge.
-class _SettingsIconBadge extends StatelessWidget {
-  const _SettingsIconBadge({
-    required this.icon,
-    required this.color,
-  });
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = VyraTheme.of(context).isDark;
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF24242C) : const Color(0xFFE6E6EC),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFDDDDE5),
-          width: 0.6,
-        ),
-      ),
-      child: Icon(
-        icon,
-        size: 19,
-        color: isDark ? const Color(0xFFF5F5F7) : const Color(0xFF111114),
-      ),
-    );
-  }
-}
-
-class _SettingsPillChip extends StatelessWidget {
-  const _SettingsPillChip({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.09)
-            : Colors.white.withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(50),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.10)
-              : Colors.black.withValues(alpha: 0.05),
-          width: 0.6,
-        ),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        softWrap: false,
-        style: TextStyle(
-          color: tokens.textSecondary,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          decoration: TextDecoration.none,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsStatusDotChip extends StatelessWidget {
-  const _SettingsStatusDotChip({required this.enabled});
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = VyraTheme.of(context).isDark;
-    final activeInk =
-        isDark ? const Color(0xFFFFFFFF) : const Color(0xFF111114);
-    final inactiveInk =
-        isDark ? const Color(0xFF6C6C78) : const Color(0xFF9A9AA4);
-    final dotColor = enabled ? activeInk : inactiveInk;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: enabled ? 0.14 : 0.07)
-            : Colors.black.withValues(alpha: enabled ? 0.08 : 0.045),
-        borderRadius: BorderRadius.circular(50),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            enabled ? 'ON' : 'OFF',
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(
-              color: dotColor,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
-              decoration: TextDecoration.none,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsBadgeRow extends StatelessWidget {
-  const _SettingsBadgeRow({
-    required this.icon,
-    required this.badgeColor,
-    required this.title,
-    this.subtitle,
-    this.trailingChip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color badgeColor;
-  final String title;
-  final String? subtitle;
-  final Widget? trailingChip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          child: Row(
-            children: [
-              _SettingsIconBadge(icon: icon, color: badgeColor),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: tokens.textPrimary,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        subtitle!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.textMuted,
-                          fontSize: 12.5,
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (trailingChip != null) ...[
-                const SizedBox(width: 8),
-                trailingChip!,
-              ],
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: tokens.textMuted,
-                size: 21,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsToggleRow extends StatelessWidget {
-  const _SettingsToggleRow({
-    required this.icon,
-    required this.badgeColor,
-    required this.title,
-    this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final IconData icon;
-  final Color badgeColor;
-  final String title;
-  final String? subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          _SettingsIconBadge(icon: icon, color: badgeColor),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: tokens.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 12,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch(
-            value: value,
-            activeThumbColor:
-                tokens.isDark ? const Color(0xFF0E0E12) : Colors.white,
-            activeTrackColor:
-                tokens.isDark ? Colors.white : const Color(0xFF111114),
-            onChanged: onChanged,
+          VyraIosNavBar(
+            palette: palette,
+            title: widget.title,
+            scrolledListenable: _scrolled,
+            onBack: () => Navigator.maybePop(context),
           ),
         ],
       ),
@@ -817,7 +321,7 @@ class _SettingsToggleRow extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 1. Appearance & Theme (Visual 3-card Theme selector + strictly 2 App Icons)
+// 1. Appearance & Theme (3-card Theme selector + strictly 2 App Icons)
 // -----------------------------------------------------------------------------
 
 class _AppearanceSettingsPage extends ConsumerWidget {
@@ -825,127 +329,155 @@ class _AppearanceSettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = VyraIosPalette.of(context);
     final tokens = VyraTheme.of(context);
     final settings = ref.watch(vyraSettingsProvider);
     final notifier = ref.read(vyraSettingsProvider.notifier);
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Appearance & Theme',
       children: [
-        const _SettingsEyebrow('THEME'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _ThemePreviewCard(
-                  label: 'Light',
-                  selected: settings.themeMode == VyraThemeMode.light,
-                  previewBg: const Color(0xFFFFFFFF),
-                  previewCard: const Color(0xFFEEEEF3),
-                  previewInk: const Color(0xFF141418),
-                  onTap: () =>
-                      notifier.update(settings.copyWith(themeMode: VyraThemeMode.light)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ThemePreviewCard(
-                  label: 'Dark',
-                  selected: settings.themeMode == VyraThemeMode.dark,
-                  previewBg: const Color(0xFF0A0A0D),
-                  previewCard: const Color(0xFF202028),
-                  previewInk: const Color(0xFFFFFFFF),
-                  onTap: () =>
-                      notifier.update(settings.copyWith(themeMode: VyraThemeMode.dark)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ThemePreviewCard(
-                  label: 'System',
-                  selected: settings.themeMode == VyraThemeMode.system,
-                  isSplit: true,
-                  previewBg: const Color(0xFFFFFFFF),
-                  previewCard: const Color(0xFF0A0A0D),
-                  previewInk: const Color(0xFF111114),
-                  onTap: () =>
-                      notifier.update(settings.copyWith(themeMode: VyraThemeMode.system)),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const _SettingsEyebrow('APP ICON'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _AppIconTile(
-                  option: VyraAppIconOption.red,
-                  assetPath: 'assets/images/vyra_logo_default.png',
-                  selected: settings.appIcon == VyraAppIconOption.red,
-                  onTap: () async {
-                    await ref
-                        .read(vyraPlatformBridgeProvider)
-                        .setAppIcon(VyraAppIconOption.red);
-                    await notifier.update(
-                      settings.copyWith(appIcon: VyraAppIconOption.red),
-                    );
-                    ref
-                        .read(vyraToastProvider.notifier)
-                        .show('App icon set to VYRA Red');
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _AppIconTile(
-                  option: VyraAppIconOption.white,
-                  assetPath: 'assets/images/vyra_logo_alt1.png',
-                  selected: settings.appIcon == VyraAppIconOption.white,
-                  onTap: () async {
-                    await ref
-                        .read(vyraPlatformBridgeProvider)
-                        .setAppIcon(VyraAppIconOption.white);
-                    await notifier.update(
-                      settings.copyWith(appIcon: VyraAppIconOption.white),
-                    );
-                    ref
-                        .read(vyraToastProvider.notifier)
-                        .show('App icon set to VYRA White');
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const _SettingsEyebrow('DISPLAY'),
-        _SettingsGroupCard(
+        VyraIosSectionHeader('Theme', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsToggleRow(
-              icon: Icons.fullscreen_rounded,
-              badgeColor: const Color(0xFF6366F1),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _ThemePreviewOption(
+                      label: 'Light',
+                      selected: settings.themeMode == VyraThemeMode.light,
+                      previewBg: const Color(0xFFF2F2F7),
+                      previewCard: const Color(0xFFFFFFFF),
+                      previewInk: const Color(0xFF000000),
+                      palette: palette,
+                      onTap: () => notifier.update(
+                        settings.copyWith(themeMode: VyraThemeMode.light),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ThemePreviewOption(
+                      label: 'Dark',
+                      selected: settings.themeMode == VyraThemeMode.dark,
+                      previewBg: const Color(0xFF000000),
+                      previewCard: const Color(0xFF1C1C1E),
+                      previewInk: const Color(0xFFFFFFFF),
+                      palette: palette,
+                      onTap: () => notifier.update(
+                        settings.copyWith(themeMode: VyraThemeMode.dark),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ThemePreviewOption(
+                      label: 'System',
+                      selected: settings.themeMode == VyraThemeMode.system,
+                      isSplit: true,
+                      previewBg: const Color(0xFFF2F2F7),
+                      previewCard: const Color(0xFF000000),
+                      previewInk: const Color(0xFF000000),
+                      palette: palette,
+                      onTap: () => notifier.update(
+                        settings.copyWith(themeMode: VyraThemeMode.system),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('App Icon', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _AppIconOption(
+                      option: VyraAppIconOption.red,
+                      assetPath: 'assets/images/vyra_logo_default.png',
+                      selected: settings.appIcon == VyraAppIconOption.red,
+                      palette: palette,
+                      onTap: () async {
+                        await ref
+                            .read(vyraPlatformBridgeProvider)
+                            .setAppIcon(VyraAppIconOption.red);
+                        await notifier.update(
+                          settings.copyWith(appIcon: VyraAppIconOption.red),
+                        );
+                        ref
+                            .read(vyraToastProvider.notifier)
+                            .show('App icon set to VYRA Red');
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _AppIconOption(
+                      option: VyraAppIconOption.white,
+                      assetPath: 'assets/images/vyra_logo_alt1.png',
+                      selected: settings.appIcon == VyraAppIconOption.white,
+                      palette: palette,
+                      onTap: () async {
+                        await ref
+                            .read(vyraPlatformBridgeProvider)
+                            .setAppIcon(VyraAppIconOption.white);
+                        await notifier.update(
+                          settings.copyWith(appIcon: VyraAppIconOption.white),
+                        );
+                        ref
+                            .read(vyraToastProvider.notifier)
+                            .show('App icon set to VYRA White');
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Display', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
+          children: [
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF5E5CE6),
+                icon: Icons.fullscreen_rounded,
+              ),
               title: 'Full-screen mode',
               subtitle: 'Hide status and navigation bars while listening',
               value: settings.fullScreenMode,
               onChanged: (v) =>
                   notifier.update(settings.copyWith(fullScreenMode: v)),
             ),
-            const _SettingsCardDivider(),
-            _SettingsToggleRow(
-              icon: Icons.vibration_rounded,
-              badgeColor: const Color(0xFF0EA5E9),
+            VyraIosDivider(palette: palette),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF0A84FF),
+                icon: Icons.vibration_rounded,
+              ),
               title: 'Haptic feedback',
               subtitle: 'Subtle native touch ticks across controls',
               value: settings.hapticFeedbackEnabled,
               onChanged: (v) =>
                   notifier.update(settings.copyWith(hapticFeedbackEnabled: v)),
             ),
-            const _SettingsCardDivider(),
+            VyraIosDivider(palette: palette, indent: 16),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(
@@ -954,9 +486,10 @@ class _AppearanceSettingsPage extends ConsumerWidget {
                   Text(
                     'Accent preset',
                     style: TextStyle(
-                      color: tokens.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: -0.2,
                       decoration: TextDecoration.none,
                     ),
                   ),
@@ -966,40 +499,37 @@ class _AppearanceSettingsPage extends ConsumerWidget {
                     runSpacing: 8,
                     children: VyraAccentPreset.values.map((preset) {
                       final sel = settings.accentPreset == preset;
-                      final label =
-                          preset.name[0].toUpperCase() + preset.name.substring(1);
-                      return VyraPressScale(
-                        pressedScale: 0.94,
-                        onTap: () => notifier
-                            .update(settings.copyWith(accentPreset: preset)),
+                      final label = preset.name[0].toUpperCase() +
+                          preset.name.substring(1);
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          notifier.update(
+                            settings.copyWith(accentPreset: preset),
+                          );
+                        },
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
+                          duration: const Duration(milliseconds: 160),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 13,
                             vertical: 7,
                           ),
                           decoration: BoxDecoration(
                             color: sel
                                 ? tokens.accent
-                                : (tokens.isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : Colors.white),
-                            borderRadius: BorderRadius.circular(50),
-                            border: Border.all(
-                              color: sel
-                                  ? Colors.transparent
-                                  : (tokens.isDark
-                                      ? Colors.white.withValues(alpha: 0.10)
-                                      : Colors.black.withValues(alpha: 0.06)),
-                              width: 0.7,
-                            ),
+                                : (palette.isDark
+                                    ? const Color(0xFF2C2C2E)
+                                    : const Color(0xFFE9E9EB)),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             label,
                             style: TextStyle(
-                              color: sel ? tokens.onAccent : tokens.textPrimary,
-                              fontSize: 12.5,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                              color: sel ? tokens.onAccent : palette.textPrimary,
+                              fontSize: 13,
+                              fontWeight:
+                                  sel ? FontWeight.w600 : FontWeight.w400,
                               decoration: TextDecoration.none,
                             ),
                           ),
@@ -1017,13 +547,14 @@ class _AppearanceSettingsPage extends ConsumerWidget {
   }
 }
 
-class _ThemePreviewCard extends StatelessWidget {
-  const _ThemePreviewCard({
+class _ThemePreviewOption extends StatelessWidget {
+  const _ThemePreviewOption({
     required this.label,
     required this.selected,
     required this.previewBg,
     required this.previewCard,
     required this.previewInk,
+    required this.palette,
     required this.onTap,
     this.isSplit = false,
   });
@@ -1033,61 +564,60 @@ class _ThemePreviewCard extends StatelessWidget {
   final Color previewBg;
   final Color previewCard;
   final Color previewInk;
+  final VyraIosPalette palette;
   final VoidCallback onTap;
   final bool isSplit;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    return VyraPressScale(
-      pressedScale: 0.95,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF16161C) : const Color(0xFFF3F3F7),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: selected
-                ? tokens.accent
-                : (isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.05)),
-            width: selected ? 2.0 : 0.8,
-          ),
-        ),
-        child: Column(
-          children: [
-            AspectRatio(
-              aspectRatio: 0.92,
+    final activeBlue =
+        palette.isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 0.72,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: selected ? activeBlue : Colors.transparent,
+                  width: 2,
+                ),
+              ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(11),
                 child: isSplit
                     ? Row(
                         children: [
                           Expanded(
                             child: Container(
-                              color: const Color(0xFFFFFFFF),
+                              color: const Color(0xFFF2F2F7),
                               padding: const EdgeInsets.all(6),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Container(
-                                    height: 6,
-                                    width: 18,
+                                    height: 5,
+                                    width: 16,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF141418),
-                                      borderRadius: BorderRadius.circular(4),
+                                      color: Colors.black87,
+                                      borderRadius: BorderRadius.circular(3),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
                                   Expanded(
                                     child: Container(
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFE8E8EF),
-                                        borderRadius: BorderRadius.circular(6),
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(5),
                                       ),
                                     ),
                                   ),
@@ -1097,25 +627,25 @@ class _ThemePreviewCard extends StatelessWidget {
                           ),
                           Expanded(
                             child: Container(
-                              color: const Color(0xFF0A0A0D),
+                              color: const Color(0xFF000000),
                               padding: const EdgeInsets.all(6),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Container(
-                                    height: 6,
-                                    width: 18,
+                                    height: 5,
+                                    width: 16,
                                     decoration: BoxDecoration(
                                       color: Colors.white,
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: BorderRadius.circular(3),
                                     ),
                                   ),
                                   const SizedBox(height: 6),
                                   Expanded(
                                     child: Container(
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF202028),
-                                        borderRadius: BorderRadius.circular(6),
+                                        color: const Color(0xFF1C1C1E),
+                                        borderRadius: BorderRadius.circular(5),
                                       ),
                                     ),
                                   ),
@@ -1126,17 +656,24 @@ class _ThemePreviewCard extends StatelessWidget {
                         ],
                       )
                     : Container(
-                        color: previewBg,
+                        decoration: BoxDecoration(
+                          color: previewBg,
+                          border: Border.all(
+                            color: palette.divider.withValues(alpha: 0.5),
+                            width: 0.5,
+                          ),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
                         padding: const EdgeInsets.all(7),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
-                              height: 6,
-                              width: 28,
+                              height: 5,
+                              width: 24,
                               decoration: BoxDecoration(
                                 color: previewInk.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(4),
+                                borderRadius: BorderRadius.circular(3),
                               ),
                             ),
                             const SizedBox(height: 6),
@@ -1144,16 +681,16 @@ class _ThemePreviewCard extends StatelessWidget {
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: previewCard,
-                                  borderRadius: BorderRadius.circular(7),
+                                  borderRadius: BorderRadius.circular(6),
                                 ),
                               ),
                             ),
                             const SizedBox(height: 5),
                             Container(
-                              height: 8,
+                              height: 9,
                               decoration: BoxDecoration(
                                 color: previewCard,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(5),
                               ),
                             ),
                           ],
@@ -1161,73 +698,82 @@ class _ThemePreviewCard extends StatelessWidget {
                       ),
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (selected) ...[
-                  Icon(
-                    Icons.check_circle_rounded,
-                    size: 14,
-                    color: tokens.accent,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: tokens.textPrimary,
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ),
-              ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              decoration: TextDecoration.none,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected ? activeBlue : Colors.transparent,
+              border: Border.all(
+                color: selected ? activeBlue : palette.chevron,
+                width: 1.5,
+              ),
+            ),
+            child: selected
+                ? const Icon(
+                    Icons.check_rounded,
+                    size: 13.5,
+                    color: Colors.white,
+                  )
+                : null,
+          ),
+        ],
       ),
     );
   }
 }
 
-class _AppIconTile extends StatelessWidget {
-  const _AppIconTile({
+class _AppIconOption extends StatelessWidget {
+  const _AppIconOption({
     required this.option,
     required this.assetPath,
     required this.selected,
+    required this.palette,
     required this.onTap,
   });
 
   final VyraAppIconOption option;
   final String assetPath;
   final bool selected;
+  final VyraIosPalette palette;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    return VyraPressScale(
-      pressedScale: 0.96,
-      onTap: onTap,
+    final activeBlue =
+        palette.isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF16161C) : const Color(0xFFF3F3F7),
-          borderRadius: BorderRadius.circular(24),
+          color: palette.isDark
+              ? const Color(0xFF212124)
+              : const Color(0xFFF2F2F7),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected
-                ? tokens.accent
-                : (isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.05)),
-            width: selected ? 2.0 : 0.8,
+            color: selected ? activeBlue : Colors.transparent,
+            width: 2,
           ),
         ),
         child: Stack(
@@ -1239,7 +785,7 @@ class _AppIconTile extends StatelessWidget {
                 child: Icon(
                   Icons.check_circle_rounded,
                   size: 18,
-                  color: tokens.accent,
+                  color: activeBlue,
                 ),
               ),
             Center(
@@ -1247,22 +793,23 @@ class _AppIconTile extends StatelessWidget {
                 children: [
                   Container(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
+                      borderRadius: BorderRadius.circular(13),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black
-                              .withValues(alpha: isDark ? 0.42 : 0.14),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                          color: Colors.black.withValues(
+                            alpha: palette.isDark ? 0.42 : 0.14,
+                          ),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
                       ],
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(15),
+                      borderRadius: BorderRadius.circular(13),
                       child: Image.asset(
                         assetPath,
-                        width: 58,
-                        height: 58,
+                        width: 56,
+                        height: 56,
                         fit: BoxFit.cover,
                       ),
                     ),
@@ -1273,9 +820,9 @@ class _AppIconTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: tokens.textPrimary,
+                      color: palette.textPrimary,
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       decoration: TextDecoration.none,
                     ),
                   ),
@@ -1285,8 +832,8 @@ class _AppIconTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: tokens.textMuted,
-                      fontSize: 11.5,
+                      color: palette.textSecondary,
+                      fontSize: 12,
                       decoration: TextDecoration.none,
                     ),
                   ),
@@ -1301,7 +848,7 @@ class _AppIconTile extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 2. Player (Visual 2-card Style Picker + grouped playback controls)
+// 2. Player (2-card Style Picker + grouped playback toggles)
 // -----------------------------------------------------------------------------
 
 class _PlayerSettingsPage extends ConsumerWidget {
@@ -1309,70 +856,143 @@ class _PlayerSettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = VyraIosPalette.of(context);
     final settings = ref.watch(vyraSettingsProvider);
     final notifier = ref.read(vyraSettingsProvider.notifier);
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Player',
       children: [
-        const _SettingsEyebrow('NOW PLAYING STYLE'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: _PlayerStyleCard(
-                  label: 'Classic',
-                  subtitle: 'Full cover & waveform',
-                  isImmersive: false,
-                  selected: settings.playerUiStyle == VyraPlayerUiStyle.classic,
-                  onTap: () => notifier.update(
-                    settings.copyWith(playerUiStyle: VyraPlayerUiStyle.classic),
+        VyraIosSectionHeader('Now Playing Style', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _PlayerStyleOption(
+                      label: 'Classic',
+                      subtitle: 'Full cover & waveform',
+                      isImmersive: false,
+                      selected:
+                          settings.playerUiStyle == VyraPlayerUiStyle.classic,
+                      palette: palette,
+                      onTap: () => notifier.update(
+                        settings.copyWith(
+                          playerUiStyle: VyraPlayerUiStyle.classic,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PlayerStyleCard(
-                  label: 'Immersive',
-                  subtitle: 'Edge-to-edge aura',
-                  isImmersive: true,
-                  selected: settings.playerUiStyle == VyraPlayerUiStyle.immersive,
-                  onTap: () => notifier.update(
-                    settings.copyWith(playerUiStyle: VyraPlayerUiStyle.immersive),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _PlayerStyleOption(
+                      label: 'Immersive',
+                      subtitle: 'Edge-to-edge aura',
+                      isImmersive: true,
+                      selected:
+                          settings.playerUiStyle == VyraPlayerUiStyle.immersive,
+                      palette: palette,
+                      onTap: () => notifier.update(
+                        settings.copyWith(
+                          playerUiStyle: VyraPlayerUiStyle.immersive,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
 
-        const _SettingsEyebrow('PLAYBACK & LISTS'),
-        _SettingsGroupCard(
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: settings.playerUiStyle == VyraPlayerUiStyle.immersive
+              ? AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: 1.0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 24),
+                      VyraIosSectionHeader(
+                        'Immersive Controls',
+                        palette: palette,
+                      ),
+                      VyraIosGroupedCard(
+                        key: const ValueKey('immersive_wave_card'),
+                        palette: palette,
+                        children: [
+                          VyraIosToggleRow(
+                            key: const ValueKey('immersive_wave_toggle_row'),
+                            palette: palette,
+                            leading: const VyraIosIconBadge(
+                              color: Color(0xFFFF453A),
+                              icon: Icons.graphic_eq_rounded,
+                            ),
+                            title: 'Wave progress bar',
+                            subtitle: 'Show animated sound wave on scrubber',
+                            value: settings.immersiveWaveProgressEnabled,
+                            onChanged: (v) => notifier.update(
+                              settings.copyWith(
+                                immersiveWaveProgressEnabled: v,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      VyraIosFooterNote(
+                        'Applies to Immersive Player only. Classic Player keeps the wave bar on.',
+                        palette: palette,
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Playback & Lists', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsToggleRow(
-              icon: Icons.timer_outlined,
-              badgeColor: const Color(0xFFEC4899),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF375F),
+                icon: Icons.timer_outlined,
+              ),
               title: 'Show song duration in lists',
               subtitle: 'Display track lengths beside artist names',
               value: settings.showSongDurationInLists,
               onChanged: (v) =>
                   notifier.update(settings.copyWith(showSongDurationInLists: v)),
             ),
-            const _SettingsCardDivider(),
-            _SettingsToggleRow(
-              icon: Icons.bedtime_rounded,
-              badgeColor: const Color(0xFF8B5CF6),
+            VyraIosDivider(palette: palette),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF5E5CE6),
+                icon: Icons.bedtime_rounded,
+              ),
               title: 'Fade out on sleep timer',
               subtitle: 'Smoothly lower volume before stopping',
               value: settings.sleepTimerFadeOutEnabled,
-              onChanged: (v) =>
-                  notifier.update(settings.copyWith(sleepTimerFadeOutEnabled: v)),
+              onChanged: (v) => notifier
+                  .update(settings.copyWith(sleepTimerFadeOutEnabled: v)),
             ),
-            const _SettingsCardDivider(),
-            _SettingsToggleRow(
-              icon: Icons.vibration_rounded,
-              badgeColor: const Color(0xFF0EA5E9),
+            VyraIosDivider(palette: palette),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF0A84FF),
+                icon: Icons.vibration_rounded,
+              ),
               title: 'Vibration / Haptic feedback',
               subtitle: 'Tactile response on buttons & scrubbers',
               value: settings.hapticFeedbackEnabled,
@@ -1386,12 +1006,13 @@ class _PlayerSettingsPage extends ConsumerWidget {
   }
 }
 
-class _PlayerStyleCard extends StatelessWidget {
-  const _PlayerStyleCard({
+class _PlayerStyleOption extends StatelessWidget {
+  const _PlayerStyleOption({
     required this.label,
     required this.subtitle,
     required this.isImmersive,
     required this.selected,
+    required this.palette,
     required this.onTap,
   });
 
@@ -1399,28 +1020,30 @@ class _PlayerStyleCard extends StatelessWidget {
   final String subtitle;
   final bool isImmersive;
   final bool selected;
+  final VyraIosPalette palette;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    return VyraPressScale(
-      pressedScale: 0.96,
-      onTap: onTap,
+    final activeBlue =
+        palette.isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(12),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF16161C) : const Color(0xFFF3F3F7),
-          borderRadius: BorderRadius.circular(24),
+          color: palette.isDark
+              ? const Color(0xFF212124)
+              : const Color(0xFFF2F2F7),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected
-                ? tokens.accent
-                : (isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.05)),
-            width: selected ? 2.0 : 0.8,
+            color: selected ? activeBlue : Colors.transparent,
+            width: 2,
           ),
         ),
         child: Column(
@@ -1429,15 +1052,15 @@ class _PlayerStyleCard extends StatelessWidget {
               aspectRatio: 1.05,
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(9),
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: isImmersive
                         ? const [Color(0xFF4C1D95), Color(0xFFBE185D)]
-                        : (isDark
-                            ? const [Color(0xFF23232E), Color(0xFF14141A)]
-                            : const [Color(0xFFE7E7EE), Color(0xFFD5D5E0)]),
+                        : (palette.isDark
+                            ? const [Color(0xFF141416), Color(0xFF050507)]
+                            : const [Color(0xFFE5E5EA), Color(0xFFD1D1D6)]),
                   ),
                 ),
                 padding: const EdgeInsets.all(10),
@@ -1449,46 +1072,41 @@ class _PlayerStyleCard extends StatelessWidget {
                         child: Container(
                           width: double.infinity,
                           decoration: BoxDecoration(
-                            color: isDark
+                            color: palette.isDark
                                 ? Colors.white.withValues(alpha: 0.16)
-                                : Colors.white.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(9),
+                                : Colors.white.withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(7),
                           ),
                         ),
                       ),
                       const SizedBox(height: 8),
                     ],
                     Container(
-                      height: 4,
+                      height: 3.5,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: (isImmersive || isDark)
+                        color: (isImmersive || palette.isDark)
                             ? Colors.white.withValues(alpha: 0.45)
-                            : Colors.black.withValues(alpha: 0.18),
+                            : Colors.black.withValues(alpha: 0.20),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: (isImmersive || isDark)
-                                ? Colors.white
-                                : const Color(0xFF18181D),
-                          ),
-                        ),
-                      ],
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: (isImmersive || palette.isDark)
+                            ? Colors.white
+                            : const Color(0xFF1C1C1E),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 9),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -1496,7 +1114,7 @@ class _PlayerStyleCard extends StatelessWidget {
                   Icon(
                     Icons.check_circle_rounded,
                     size: 14,
-                    color: tokens.accent,
+                    color: activeBlue,
                   ),
                   const SizedBox(width: 4),
                 ],
@@ -1506,9 +1124,9 @@ class _PlayerStyleCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: tokens.textPrimary,
+                      color: palette.textPrimary,
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       decoration: TextDecoration.none,
                     ),
                   ),
@@ -1521,7 +1139,7 @@ class _PlayerStyleCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: tokens.textMuted,
+                color: palette.textSecondary,
                 fontSize: 11.5,
                 decoration: TextDecoration.none,
               ),
@@ -1534,7 +1152,7 @@ class _PlayerStyleCard extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 3. Equalizer (Plush adaptive light/dark container around UnifiedEqualizerContent)
+// 3. Equalizer (Flat iOS chrome around untouched UnifiedEqualizerContent)
 // -----------------------------------------------------------------------------
 
 class _EqualizerSettingsPage extends StatelessWidget {
@@ -1542,26 +1160,13 @@ class _EqualizerSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = VyraTheme.of(context).isDark;
-    return _SettingsPageScaffold(
+    final palette = VyraIosPalette.of(context);
+    return _IosSettingsScaffold(
       title: 'Equalizer',
-      body: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF121218) : const Color(0xFFF6F6FA),
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.05),
-            width: 0.8,
-          ),
-        ),
-        child: const ClipRRect(
-          borderRadius: BorderRadius.all(Radius.circular(25)),
-          child: UnifiedEqualizerContent(
-            surfaceMode: EqualizerSurfaceMode.settings,
-          ),
+      body: ColoredBox(
+        color: palette.canvas,
+        child: const UnifiedEqualizerContent(
+          surfaceMode: EqualizerSurfaceMode.settings,
         ),
       ),
     );
@@ -1569,7 +1174,7 @@ class _EqualizerSettingsPage extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 4. Lyrics (Sync/online toggles + live SQLite cache count & clear confirmation)
+// 4. Lyrics (Sync/online toggles + live SQLite cache count & iOS confirm alert)
 // -----------------------------------------------------------------------------
 
 class _LyricsSettingsPage extends ConsumerStatefulWidget {
@@ -1599,28 +1204,13 @@ class _LyricsSettingsPageState extends ConsumerState<_LyricsSettingsPage> {
   }
 
   Future<void> _confirmClearCache() async {
-    final tokens = VyraTheme.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showVyraIosAlertDialog(
       context: context,
-      useRootNavigator: true,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: tokens.isDark ? const Color(0xFF1F1F25) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('Clear lyrics cache?'),
-        content: const Text(
+      title: 'Clear lyrics cache?',
+      message:
           'Removes downloaded synced lyrics and translations. Embedded .lrc tags stay intact.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Clear',
+      isDestructive: true,
     );
     if (ok != true || !mounted) return;
     try {
@@ -1635,29 +1225,37 @@ class _LyricsSettingsPageState extends ConsumerState<_LyricsSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = VyraIosPalette.of(context);
     final settings = ref.watch(vyraSettingsProvider);
     final notifier = ref.read(vyraSettingsProvider.notifier);
     final count = _cachedCount ?? 0;
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Lyrics',
       children: [
-        const _SettingsEyebrow('FETCH & SYNC'),
-        _SettingsGroupCard(
+        VyraIosSectionHeader('Fetch & Sync', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsToggleRow(
-              icon: Icons.cloud_download_rounded,
-              badgeColor: const Color(0xFF06B6D4),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF30B0C7),
+                icon: Icons.cloud_download_rounded,
+              ),
               title: 'Online synced lyrics search',
               subtitle: 'Auto-fetch from LRCLIB when local tags are missing',
               value: settings.onlineLyricsSearchEnabled,
-              onChanged: (v) =>
-                  notifier.update(settings.copyWith(onlineLyricsSearchEnabled: v)),
+              onChanged: (v) => notifier
+                  .update(settings.copyWith(onlineLyricsSearchEnabled: v)),
             ),
-            const _SettingsCardDivider(),
-            _SettingsToggleRow(
-              icon: Icons.sync_rounded,
-              badgeColor: const Color(0xFF3B82F6),
+            VyraIosDivider(palette: palette),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF0A84FF),
+                icon: Icons.sync_rounded,
+              ),
               title: 'Auto-sync with playback',
               subtitle: 'Smoothly scroll active lyric line into view',
               value: settings.lyricsSyncEnabled,
@@ -1667,16 +1265,31 @@ class _LyricsSettingsPageState extends ConsumerState<_LyricsSettingsPage> {
           ],
         ),
 
-        const _SettingsEyebrow('CACHE'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Cache', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsBadgeRow(
-              icon: Icons.inventory_2_rounded,
-              badgeColor: const Color(0xFFF59E0B),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF9F0A),
+                icon: Icons.inventory_2_rounded,
+              ),
               title: 'Cached lyrics',
-              subtitle:
-                  '$count ${count == 1 ? 'song' : 'songs'} saved offline',
-              trailingChip: const _SettingsPillChip(label: 'Clear'),
+              subtitle: '$count ${count == 1 ? 'song' : 'songs'} saved offline',
+              trailing: Text(
+                'Clear',
+                style: TextStyle(
+                  color: palette.isDark
+                      ? const Color(0xFFFF453A)
+                      : const Color(0xFFFF3B30),
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w500,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+              showChevron: false,
               onTap: _confirmClearCache,
             ),
           ],
@@ -1702,7 +1315,7 @@ class _HomeSettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = VyraTheme.of(context);
+    final palette = VyraIosPalette.of(context);
     final viewPrefs = ref.watch(vyraViewPrefsProvider);
     final order = viewPrefs.homeSectionOrder;
 
@@ -1714,15 +1327,19 @@ class _HomeSettingsPage extends ConsumerWidget {
       ref.read(vyraViewPrefsProvider.notifier).setHomeSectionOrder(next);
     }
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Home',
       children: [
-        const _SettingsEyebrow('SPOTLIGHT BANNERS'),
-        _SettingsGroupCard(
+        VyraIosSectionHeader('Spotlight Banners', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
-            _SettingsToggleRow(
-              icon: Icons.auto_awesome_rounded,
-              badgeColor: const Color(0xFFF97316),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFFFF9F0A),
+                icon: Icons.auto_awesome_rounded,
+              ),
               title: 'Show TOP SONG spotlight banner',
               subtitle: 'Artwork-tinted highlight card on Songs',
               value: viewPrefs.showTopSongBanner,
@@ -1733,63 +1350,71 @@ class _HomeSettingsPage extends ConsumerWidget {
           ],
         ),
 
-        const _SettingsEyebrow('HOME SECTIONS'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Home Sections', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
             for (var idx = 0; idx < order.length; idx++) ...[
-              if (idx > 0) const _SettingsCardDivider(startIndent: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.arrow_upward_rounded,
-                        size: 17,
-                        color: idx > 0
-                            ? tokens.textSecondary
-                            : tokens.textDisabled,
+              if (idx > 0) VyraIosDivider(palette: palette, indent: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 50),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.arrow_upward_rounded,
+                          size: 18,
+                          color: idx > 0
+                              ? palette.textSecondary
+                              : palette.chevron.withValues(alpha: 0.45),
+                        ),
+                        onPressed:
+                            idx > 0 ? () => moveItem(idx, idx - 1) : null,
                       ),
-                      onPressed: idx > 0 ? () => moveItem(idx, idx - 1) : null,
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.arrow_downward_rounded,
-                        size: 17,
-                        color: idx < order.length - 1
-                            ? tokens.textSecondary
-                            : tokens.textDisabled,
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 18,
+                          color: idx < order.length - 1
+                              ? palette.textSecondary
+                              : palette.chevron.withValues(alpha: 0.45),
+                        ),
+                        onPressed: idx < order.length - 1
+                            ? () => moveItem(idx, idx + 1)
+                            : null,
                       ),
-                      onPressed: idx < order.length - 1
-                          ? () => moveItem(idx, idx + 1)
-                          : null,
-                    ),
-                    Expanded(
-                      child: Text(
-                        _sectionLabels[order[idx]] ?? order[idx],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: tokens.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.none,
+                      const SizedBox(width: 2),
+                      Expanded(
+                        child: Text(
+                          _sectionLabels[order[idx]] ?? order[idx],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w400,
+                            letterSpacing: -0.2,
+                            decoration: TextDecoration.none,
+                          ),
                         ),
                       ),
-                    ),
-                    Switch(
-                      value: !viewPrefs.hiddenHomeSections.contains(order[idx]),
-                      activeThumbColor:
-                          tokens.isDark ? const Color(0xFF0E0E12) : Colors.white,
-                      activeTrackColor:
-                          tokens.isDark ? Colors.white : const Color(0xFF111114),
-                      onChanged: (_) => ref
-                          .read(vyraViewPrefsProvider.notifier)
-                          .toggleHomeSection(order[idx]),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      VyraIosSwitch(
+                        value: !viewPrefs.hiddenHomeSections
+                            .contains(order[idx]),
+                        onChanged: (_) => ref
+                            .read(vyraViewPrefsProvider.notifier)
+                            .toggleHomeSection(order[idx]),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1801,7 +1426,7 @@ class _HomeSettingsPage extends ConsumerWidget {
 }
 
 // -----------------------------------------------------------------------------
-// 6. Library (Plush Scan hero + duration pills + recordings + hidden folders)
+// 6. Library (Scan action + duration segment + recordings + hidden folders)
 // -----------------------------------------------------------------------------
 
 class _LibrarySettingsPage extends ConsumerStatefulWidget {
@@ -1817,8 +1442,7 @@ class _LibrarySettingsPageState extends ConsumerState<_LibrarySettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
+    final palette = VyraIosPalette.of(context);
     final settings = ref.watch(vyraSettingsProvider);
     final library = ref.watch(libraryProvider);
     final aggregated = ref.watch(aggregatedLibraryProvider);
@@ -1827,152 +1451,139 @@ class _LibrarySettingsPageState extends ConsumerState<_LibrarySettingsPage> {
     );
     final notifier = ref.read(vyraSettingsProvider.notifier);
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Library',
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: VyraPressScale(
-            pressedScale: 0.97,
-            onTap: () async {
-              setState(() => _scanTurns += 1.0);
-              await ref.read(libraryProvider.notifier).scanLibrary();
-              ref.read(vyraToastProvider.notifier).show(
-                    'Scanned ${ref.read(libraryProvider).songs.length} songs',
-                  );
-            },
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                color: isDark ? const Color(0xFF1A1A22) : const Color(0xFFEEEEF3),
-                border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.12)
-                      : const Color(0xFFDDDDE5),
-                  width: 0.9,
+        VyraIosGroupedCard(
+          palette: palette,
+          children: [
+            VyraIosRow(
+              palette: palette,
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF9F0A),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: AnimatedRotation(
+                  turns: _scanTurns,
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(
+                    Icons.refresh_rounded,
+                    color: Colors.white,
+                    size: 21,
+                  ),
                 ),
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.white : const Color(0xFF111114),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: AnimatedRotation(
-                      turns: _scanTurns,
-                      duration: const Duration(milliseconds: 520),
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.refresh_rounded,
-                        color: isDark ? const Color(0xFF0E0E12) : Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Scan Library Now',
-                          style: TextStyle(
-                            color: tokens.textPrimary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${library.songs.length} songs · ${aggregated.albums.length} albums · ${aggregated.artists.length} artists',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.textSecondary,
-                            fontSize: 12.5,
-                            fontFeatures: VyraTheme.tabularFigures,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              title: 'Scan Library Now',
+              subtitle:
+                  '${library.songs.length} songs · ${aggregated.albums.length} albums · ${aggregated.artists.length} artists',
+              onTap: () async {
+                setState(() => _scanTurns += 1.0);
+                await ref.read(libraryProvider.notifier).scanLibrary();
+                ref.read(vyraToastProvider.notifier).show(
+                      'Scanned ${ref.read(libraryProvider).songs.length} songs',
+                    );
+              },
             ),
-          ),
+          ],
         ),
 
-        const _SettingsEyebrow('FILTERS'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Filters', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+              padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Minimum track duration',
                     style: TextStyle(
-                      color: tokens.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      letterSpacing: -0.2,
                       decoration: TextDecoration.none,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      for (final sec in const [0, 15, 30, 60]) ...[
-                        if (sec > 0) const SizedBox(width: 8),
-                        Expanded(
-                          child: VyraPressScale(
-                            pressedScale: 0.94,
-                            onTap: () => notifier.update(
-                              settings.copyWith(minTrackDurationSec: sec),
-                            ),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              height: 36,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: settings.minTrackDurationSec == sec
-                                    ? tokens.accent
-                                    : (isDark
-                                        ? Colors.white.withValues(alpha: 0.08)
-                                        : Colors.white),
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                              child: Text(
-                                '${sec}s',
-                                style: TextStyle(
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: palette.isDark
+                          ? const Color(0xFF2C2C2E)
+                          : const Color(0xFFE9E9EB),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Row(
+                      children: [
+                        for (final sec in const [0, 15, 30, 60])
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                notifier.update(
+                                  settings.copyWith(minTrackDurationSec: sec),
+                                );
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
                                   color: settings.minTrackDurationSec == sec
-                                      ? tokens.onAccent
-                                      : tokens.textPrimary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: VyraTheme.tabularFigures,
-                                  decoration: TextDecoration.none,
+                                      ? (palette.isDark
+                                          ? const Color(0xFF636366)
+                                          : Colors.white)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(7),
+                                  boxShadow:
+                                      settings.minTrackDurationSec == sec &&
+                                              !palette.isDark
+                                          ? const [
+                                              BoxShadow(
+                                                color: Color(0x18000000),
+                                                blurRadius: 3,
+                                                offset: Offset(0, 1),
+                                              ),
+                                            ]
+                                          : null,
+                                ),
+                                child: Text(
+                                  '${sec}s',
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight:
+                                        settings.minTrackDurationSec == sec
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                    fontFeatures: VyraTheme.tabularFigures,
+                                    decoration: TextDecoration.none,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
             ),
-            const _SettingsCardDivider(startIndent: 16),
-            _SettingsToggleRow(
-              icon: Icons.mic_off_rounded,
-              badgeColor: const Color(0xFF10B981),
+            VyraIosDivider(palette: palette, indent: 16),
+            VyraIosToggleRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF30D158),
+                icon: Icons.mic_off_rounded,
+              ),
               title: 'Skip voice recordings & WhatsApp audio',
               value: settings.skipRecordings,
               onChanged: (v) =>
@@ -1981,17 +1592,22 @@ class _LibrarySettingsPageState extends ConsumerState<_LibrarySettingsPage> {
           ],
         ),
 
-        const _SettingsEyebrow('HIDDEN FOLDERS'),
-        _SettingsGroupCard(
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Hidden Folders', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: hiddenFolders.isEmpty
               ? [
                   Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 15,
+                    ),
                     child: Text(
-                      'No hidden folders. Hide folders from Library → Folders.',
+                      'No hidden folders.',
                       style: TextStyle(
-                        color: tokens.textMuted,
-                        fontSize: 13,
+                        color: palette.textSecondary,
+                        fontSize: 15.5,
                         decoration: TextDecoration.none,
                       ),
                     ),
@@ -1999,17 +1615,35 @@ class _LibrarySettingsPageState extends ConsumerState<_LibrarySettingsPage> {
                 ]
               : [
                   for (var i = 0; i < hiddenFolders.length; i++) ...[
-                    if (i > 0) const _SettingsCardDivider(startIndent: 16),
+                    if (i > 0) VyraIosDivider(palette: palette),
                     Builder(
                       builder: (_) {
                         final path = hiddenFolders.elementAt(i);
-                        final name = path.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).lastOrNull ?? path;
-                        return _SettingsBadgeRow(
-                          icon: Icons.visibility_rounded,
-                          badgeColor: const Color(0xFF64748B),
+                        final name = path
+                                .split(RegExp(r'[\\/]'))
+                                .where((s) => s.isNotEmpty)
+                                .lastOrNull ??
+                            path;
+                        return VyraIosRow(
+                          palette: palette,
+                          leading: const VyraIosIconBadge(
+                            color: Color(0xFF8E8E93),
+                            icon: Icons.visibility_rounded,
+                          ),
                           title: name,
                           subtitle: path,
-                          trailingChip: const _SettingsPillChip(label: 'Show'),
+                          trailing: Text(
+                            'Show',
+                            style: TextStyle(
+                              color: palette.isDark
+                                  ? const Color(0xFF0A84FF)
+                                  : const Color(0xFF007AFF),
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                          showChevron: false,
                           onTap: () => ref
                               .read(vyraViewPrefsProvider.notifier)
                               .toggleHiddenFolder(path),
@@ -2019,13 +1653,18 @@ class _LibrarySettingsPageState extends ConsumerState<_LibrarySettingsPage> {
                   ],
                 ],
         ),
+        if (hiddenFolders.isEmpty)
+          VyraIosFooterNote(
+            'Hide folders from Library → Folders to keep them out of your song list.',
+            palette: palette,
+          ),
       ],
     );
   }
 }
 
 // -----------------------------------------------------------------------------
-// 7. Backup & Restore (Native Save-As / Open picker + v2 summary + monochrome UI)
+// 7. Backup & Restore (v2 summary + native Save-As / Open actions preserved)
 // -----------------------------------------------------------------------------
 
 class _BackupRestoreSettingsPage extends ConsumerStatefulWidget {
@@ -2062,7 +1701,7 @@ class _BackupRestoreSettingsPageState
 
   @override
   Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
+    final palette = VyraIosPalette.of(context);
     final playlists = ref.watch(playlistsProvider);
     final favs = ref.watch(favoriteIdsProvider);
     final historyCount = ref.watch(
@@ -2074,15 +1713,15 @@ class _BackupRestoreSettingsPageState
     final customCovers =
         playlists.where((p) => p.customCoverPath != null).length;
 
-    Widget statPill(String value, String label) => Expanded(
+    Widget statCell(String value, String label) => Expanded(
           child: Column(
             children: [
               Text(
                 value,
                 style: TextStyle(
-                  color: tokens.textPrimary,
+                  color: palette.textPrimary,
                   fontSize: 20,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   fontFeatures: VyraTheme.tabularFigures,
                   decoration: TextDecoration.none,
                 ),
@@ -2093,9 +1732,9 @@ class _BackupRestoreSettingsPageState
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: tokens.textMuted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
+                  color: palette.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
                   decoration: TextDecoration.none,
                 ),
               ),
@@ -2103,145 +1742,67 @@ class _BackupRestoreSettingsPageState
           ),
         );
 
-    return _SettingsPageScaffold(
+    return _IosSettingsScaffold(
       title: 'Backup and restore',
       children: [
-        const _SettingsEyebrow('BACKUP SUMMARY'),
-        _SettingsGroupCard(
+        VyraIosSectionHeader('Backup Summary', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
               child: Row(
                 children: [
-                  statPill('${playlists.length}', 'Playlists'),
-                  statPill('${favs.length}', 'Favorites'),
-                  statPill('$historyCount', 'History'),
-                  statPill('$eqPresets', 'EQ presets'),
+                  statCell('${playlists.length}', 'Playlists'),
+                  statCell('${favs.length}', 'Favorites'),
+                  statCell('$historyCount', 'History'),
+                  statCell('$eqPresets', 'EQ presets'),
                 ],
-              ),
-            ),
-            const _SettingsCardDivider(startIndent: 16),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Text(
-                customCovers > 0
-                    ? 'Saves playlists, $customCovers custom cover${customCovers == 1 ? '' : 's'}, favorites, history, stats, EQ & settings as a self-contained VYRA v2 JSON file.'
-                    : 'Saves playlists, custom covers, favorites, history, stats, EQ & settings as a self-contained VYRA v2 JSON file (v1 compatible).',
-                style: TextStyle(
-                  color: tokens.textSecondary,
-                  fontSize: 12.5,
-                  height: 1.4,
-                  decoration: TextDecoration.none,
-                ),
               ),
             ),
           ],
         ),
+        VyraIosFooterNote(
+          customCovers > 0
+              ? 'Saves playlists, $customCovers custom cover${customCovers == 1 ? '' : 's'}, favorites, history, stats, EQ & settings as a self-contained VYRA v2 JSON file.'
+              : 'Saves playlists, custom covers, favorites, history, stats, EQ & settings as a self-contained VYRA v2 JSON file (v1 compatible).',
+          palette: palette,
+        ),
 
-        const _SettingsEyebrow('ACTIONS'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            children: [
-              VyraPressScale(
-                pressedScale: 0.97,
-                onTap: _busy ? null : _exportBackup,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 160),
-                  opacity: _busy ? 0.65 : 1.0,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.accent,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (_busy)
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: tokens.onAccent,
-                            ),
-                          )
-                        else
-                          Icon(
-                            Icons.save_alt_rounded,
-                            color: tokens.onAccent,
-                            size: 21,
-                          ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Export Backup',
-                          style: TextStyle(
-                            color: tokens.onAccent,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              VyraPressScale(
-                pressedScale: 0.97,
-                onTap: _busy ? null : _restoreBackup,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 160),
-                  opacity: _busy ? 0.65 : 1.0,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.isDark
-                          ? const Color(0xFF16161C)
-                          : const Color(0xFFF3F3F7),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: tokens.isDark
-                            ? Colors.white.withValues(alpha: 0.14)
-                            : Colors.black.withValues(alpha: 0.08),
-                        width: 0.9,
+        const SizedBox(height: 24),
+        VyraIosSectionHeader('Actions', palette: palette),
+        VyraIosGroupedCard(
+          palette: palette,
+          children: [
+            VyraIosRow(
+              palette: palette,
+              leading: _busy
+                  ? const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Padding(
+                        padding: EdgeInsets.all(4),
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
                       ),
+                    )
+                  : const VyraIosIconBadge(
+                      color: Color(0xFF30D158),
+                      icon: Icons.save_alt_rounded,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.folder_open_rounded,
-                          color: tokens.textPrimary,
-                          size: 21,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Import Backup',
-                          style: TextStyle(
-                            color: tokens.textPrimary,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                            decoration: TextDecoration.none,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              title: 'Export Backup',
+              onTap: _busy ? null : _exportBackup,
+            ),
+            VyraIosDivider(palette: palette),
+            VyraIosRow(
+              palette: palette,
+              leading: const VyraIosIconBadge(
+                color: Color(0xFF0A84FF),
+                icon: Icons.folder_open_rounded,
               ),
-            ],
-          ),
+              title: 'Import Backup',
+              onTap: _busy ? null : _restoreBackup,
+            ),
+          ],
         ),
       ],
     );

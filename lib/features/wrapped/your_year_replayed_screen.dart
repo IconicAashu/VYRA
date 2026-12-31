@@ -2,24 +2,28 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/models/models.dart';
+import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/vyra_artwork_image.dart';
+import '../../ui/components/vyra_dividers.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/theme/vyra_theme.dart';
 import 'wrapped_analytics_calculator.dart';
 
-/// Strict 1:1 Flutter port of original Kotlin `YourYearReplayedScreen.kt`.
+/// Redesigned **Soundprint 2026** editorial poster carousel harmonizing with
+/// VYRA's **Velvet Slate (Dark)** and **Satin Pearl (Light)** design system.
 ///
-/// Includes ALL 7 cards, exact Light & Dark Mode tokens, rolling 900ms animated
-/// count-up stats, glowing orbs & 4-point sparkles, scroll-adaptive floating
-/// circular top bar buttons with soft gradient scrim, and the 3-page exportable
-/// Story-Card Carousel with PNG export via `RepaintBoundary`.
+/// Features 3 export-identical `26px`-radius poster cards (`Overview`,
+/// `Top Tracks`, `Top Artist`) driven strictly by real local listening stats,
+/// plus direct `Save Card` and `Share` actions.
 class YourYearReplayedScreen extends ConsumerStatefulWidget {
   const YourYearReplayedScreen({super.key});
 
@@ -29,48 +33,18 @@ class YourYearReplayedScreen extends ConsumerStatefulWidget {
 }
 
 class _YourYearReplayedScreenState
-    extends ConsumerState<YourYearReplayedScreen>
-    with SingleTickerProviderStateMixin {
-  final _scrollController = ScrollController();
-  final _pageController = PageController(viewportFraction: 0.80);
+    extends ConsumerState<YourYearReplayedScreen> {
+  final _pageController = PageController(viewportFraction: 0.88);
   final _posterKeys = List<GlobalKey>.generate(3, (_) => GlobalKey());
-
-  late final AnimationController _countController;
-  late final Animation<double> _countAnim;
 
   int? _requestedYear;
   int _activePosterPage = 0;
-  bool _isScrolled = false;
-  bool _didStartCount = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _countController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1050),
-    );
-    _countAnim = CurvedAnimation(
-      parent: _countController,
-      curve: Curves.easeOutCubic,
-    );
-    _scrollController.addListener(_onScroll);
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    final scrolled = _scrollController.offset > 12;
-    if (scrolled != _isScrolled) {
-      setState(() => _isScrolled = scrolled);
-    }
-  }
+  bool _isSaving = false;
+  bool _isSharing = false;
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
     _pageController.dispose();
-    _countController.dispose();
     super.dispose();
   }
 
@@ -87,799 +61,307 @@ class _YourYearReplayedScreenState
     return buf.toString();
   }
 
-  static int _dayOfYear(DateTime dt) {
-    final start = DateTime(dt.year, 1, 1);
-    return dt.difference(start).inDays + 1;
+  static String _formatHeroDuration(int totalMs) {
+    if (totalMs <= 0) return '0m';
+    final totalMinutes = (totalMs / 60000).round();
+    if (totalMinutes < 1) return '<1m';
+    if (totalMinutes < 60) return '${totalMinutes}m';
+    final hours = totalMinutes ~/ 60;
+    final rem = totalMinutes % 60;
+    if (rem == 0) return '${hours}h';
+    return '${hours}h ${rem}m';
+  }
+
+  static String _heroDurationSubtitle(int totalMs) {
+    if (totalMs < 3600000) return 'minutes listened';
+    return 'time listened';
+  }
+
+  static String _formatHour(int hour) {
+    final normalized = hour % 24;
+    if (normalized == 0) return '12 AM';
+    if (normalized < 12) return '$normalized AM';
+    if (normalized == 12) return '12 PM';
+    return '${normalized - 12} PM';
+  }
+
+  Future<ui.Image?> _captureCurrentPosterImage() async {
+    final page = _activePosterPage.clamp(0, 2);
+    final ctx = _posterKeys[page].currentContext;
+    if (ctx == null || !mounted) return null;
+    final renderObj = ctx.findRenderObject();
+    if (renderObj is! RenderRepaintBoundary) return null;
+    if (renderObj.debugNeedsPaint) {
+      await SchedulerBinding.instance.endOfFrame;
+      if (!mounted) return null;
+    }
+    return renderObj.toImage(pixelRatio: 3.0);
+  }
+
+  Future<void> _saveCurrentPoster(VyraWrappedReport report) async {
+    if (_isSaving) return;
+    final bridge = ref.read(vyraPlatformBridgeProvider);
+    final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
+    final toast = ref.read(vyraToastProvider.notifier);
+
+    setState(() => _isSaving = true);
+    ui.Image? image;
+    try {
+      image = await _captureCurrentPosterImage();
+      if (image == null) {
+        toast.show('Could not capture card — try again');
+        return;
+      }
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null || byteData.lengthInBytes == 0) {
+        toast.show('Could not encode card image');
+        return;
+      }
+
+      final page = _activePosterPage.clamp(0, 2);
+      final slug = switch (page) {
+        0 => 'overview',
+        1 => 'top_tracks',
+        _ => 'top_artist',
+      };
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final fileName = 'VYRA_Soundprint_${report.year}_${slug}_$ts.png';
+      final bytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+
+      final result = await bridge.saveImageToGallery(
+        bytes: bytes,
+        fileName: fileName,
+      );
+      if (!mounted) return;
+      if (result['status'] == 'saved') {
+        bridge.triggerHaptic(type: 'click', enabled: haptics);
+        toast.show('Saved to Pictures/VYRA');
+      } else {
+        final msg = (result['message'] as String?)?.trim();
+        toast.show(
+          (msg != null && msg.isNotEmpty)
+              ? 'Save failed: $msg'
+              : 'Could not save card to gallery',
+        );
+      }
+    } catch (err) {
+      debugPrint('[Soundprint] Save Card failed: $err');
+      if (mounted) toast.show('Could not save card: $err');
+    } finally {
+      image?.dispose();
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Future<void> _shareCurrentPoster(VyraWrappedReport report) async {
+    if (_isSharing) return;
+    final bridge = ref.read(vyraPlatformBridgeProvider);
+    final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
+    final toast = ref.read(vyraToastProvider.notifier);
+    bridge.triggerHaptic(type: 'click', enabled: haptics);
+
+    setState(() => _isSharing = true);
+    ui.Image? image;
     try {
-      final page = _activePosterPage.clamp(0, 2);
-      final boundary = _posterKeys[page].currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        ref.read(vyraToastProvider.notifier).show('Could not prepare share image');
+      image = await _captureCurrentPosterImage();
+      if (image == null) {
+        toast.show('Could not prepare share image');
         return;
       }
-      final image = await boundary.toImage(pixelRatio: 3.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        ref.read(vyraToastProvider.notifier).show('Could not prepare share image');
+      if (byteData == null || byteData.lengthInBytes == 0) {
+        toast.show('Could not prepare share image');
         return;
       }
+      final page = _activePosterPage.clamp(0, 2);
       final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/vyra_replayed_${report.year}_$page.png',
+      final file = File('${dir.path}/vyra_soundprint_${report.year}_$page.png');
+      final bytes = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
       );
-      await file.writeAsBytes(byteData.buffer.asUint8List());
+      await file.writeAsBytes(bytes, flush: true);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
-          text: 'Share your ${report.year} replay · VYRA by Aashu',
+          text: 'Soundprint ${report.year} · VYRA by Aashu',
         ),
       );
-    } catch (_) {
-      ref.read(vyraToastProvider.notifier).show('Could not prepare share image');
+    } catch (err) {
+      debugPrint('[Soundprint] Share failed: $err');
+      if (mounted) toast.show('Could not prepare share image');
+    } finally {
+      image?.dispose();
+      if (mounted) setState(() => _isSharing = false);
     }
+  }
+
+  Song? _resolveSongForTopTrack(
+    WrappedTopSong item,
+    Map<String, Song> songsById,
+  ) {
+    final existing = songsById[item.songId];
+    if (existing != null) return existing;
+    if (item.albumId.isEmpty &&
+        item.contentUri.isEmpty &&
+        item.filePath.isEmpty) {
+      return null;
+    }
+    return Song(
+      id: item.songId,
+      title: item.title,
+      artist: item.artist,
+      album: item.album,
+      albumId: item.albumId,
+      durationMs: item.listenedMs,
+      contentUri: item.contentUri,
+      filePath: item.filePath,
+    );
+  }
+
+  Song? _resolveSongForTopArtist(
+    WrappedTopArtist artist,
+    List<Song> librarySongs,
+    List<WrappedTopSong> topSongs,
+  ) {
+    final artistLower = artist.artistName.trim().toLowerCase();
+    for (final s in topSongs) {
+      if (s.artist.trim().toLowerCase() == artistLower) {
+        final match = librarySongs.where((l) => l.id == s.songId).firstOrNull;
+        if (match != null) return match;
+      }
+    }
+    for (final l in librarySongs) {
+      if (l.artist.trim().toLowerCase() == artistLower) return l;
+    }
+    if (artist.albumId.isEmpty &&
+        artist.contentUri.isEmpty &&
+        artist.filePath.isEmpty) {
+      return null;
+    }
+    return Song(
+      id: artist.artistId.isNotEmpty ? artist.artistId : artist.artistName,
+      title: artist.artistName,
+      artist: artist.artistName,
+      album: '',
+      albumId: artist.albumId,
+      durationMs: artist.listenedMs,
+      contentUri: artist.contentUri,
+      filePath: artist.filePath,
+    );
+  }
+
+  String? _resolveTopTrackForArtist(
+    WrappedTopArtist artist,
+    VyraWrappedReport report,
+  ) {
+    final artistLower = artist.artistName.trim().toLowerCase();
+    for (final s in report.topSongs) {
+      if (s.artist.trim().toLowerCase() == artistLower && s.title.isNotEmpty) {
+        return s.title;
+      }
+    }
+    return report.mostRepeatedSong?.title.isNotEmpty == true
+        ? report.mostRepeatedSong!.title
+        : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canvasBg = isDark ? const Color(0xFF0A0A0E) : const Color(0xFFF3F3F7);
-    final cardBg = isDark ? const Color(0xFF17171D) : const Color(0xFFFFFFFF);
-    final primaryText = isDark ? Colors.white : const Color(0xFF141418);
-    final secondaryText =
-        isDark ? const Color(0xFF9A9AA6) : const Color(0xFF6E6E78);
+    final canvasBg = isDark ? const Color(0xFF000000) : const Color(0xFFF3F1ED);
+    final textPrimary =
+        isDark ? const Color(0xFFF3F3F7) : const Color(0xFF141416);
+    final textSecondary =
+        isDark ? const Color(0xFF8E8E9C) : const Color(0xFF6C6B70);
+    final coral = isDark ? const Color(0xFFFF5C6C) : const Color(0xFFE04B5A);
 
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+
     final reportAsync = ref.watch(wrappedReportProvider(_requestedYear));
-
-    reportAsync.whenData((r) {
-      if (!_didStartCount) {
-        _didStartCount = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _countController.forward(from: 0.0);
-        });
-      }
-    });
-
+    final pulse = ref.watch(pulseSnapshotProvider(PulseRange.all)).value;
+    final librarySongs = ref.watch(libraryProvider.select((s) => s.songs));
+    final songsById = {for (final s in librarySongs) s.id: s};
     final activeReport = reportAsync.value;
+    final displayYear = activeReport?.year ?? _requestedYear ?? DateTime.now().year;
 
-    ref.listen<int>(subScreenScrollTopProvider, (prev, next) {
-      if (prev != next && _scrollController.hasClients) {
-        _scrollController.animateTo(
-          0,
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOutCubic,
-        );
-      }
-    });
+    final hasData = activeReport?.hasData ?? false;
+    final isCurrentYear = displayYear == DateTime.now().year;
 
     return Scaffold(
       backgroundColor: canvasBg,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (activeReport == null)
-            const Center(
-              child: CircularProgressIndicator(color: Color(0xFF8B6CFF)),
-            )
-          else
-            AnimatedBuilder(
-              animation: _countAnim,
-              builder: (context, _) {
-                final progress = _countAnim.value;
-                final rawHours = activeReport.totalListeningMs / 3600000.0;
-                final totalHours =
-                    (activeReport.totalListeningMs > 0 && rawHours < 0.1)
-                        ? 0.1
-                        : rawHours;
-                final animHours = totalHours * progress;
-                final animPlays = (activeReport.totalSongsPlayed * progress).round();
-                final animUnique = (activeReport.uniqueSongsCount * progress).round();
-                final animDays = (activeReport.daysListened * progress).round();
-                final animStreak =
-                    (activeReport.longestStreakDays * progress).round();
-                final topSong = activeReport.topSongs.firstOrNull;
-                final animTopSongPlays =
-                    ((topSong?.playCount ?? 0) * progress).round();
-                final topArtist = activeReport.topArtists.firstOrNull;
-                final busiestMonthShort =
-                    activeReport.peakMonth?.monthLabel ?? '—';
-                final busiestMonthFull =
-                    activeReport.peakMonth?.monthFullLabel ?? busiestMonthShort;
-                final dayOfYear = _dayOfYear(DateTime.now()).clamp(1, 366);
-                final pctOfYear =
-                    ((activeReport.daysListened * 100.0) / dayOfYear)
-                        .round()
-                        .clamp(0, 100);
-                final avgSongsPerDay = activeReport.daysListened > 0
-                    ? (activeReport.totalSongsPlayed ~/
-                            activeReport.daysListened)
-                        .clamp(1, 1 << 30)
-                    : 0;
-                final avgSessionHours = activeReport.daysListened > 0
-                    ? totalHours / activeReport.daysListened
-                    : totalHours;
+          // Stationary multi-stop radial ambient backdrop (zero runtime blur!)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: _SoundprintAmbientBackdrop(isDark: isDark),
+              ),
+            ),
+          ),
 
-                final ms = _countController.value * 1050.0;
-                final song1T = Curves.easeOutCubic.transform(
-                  ((ms - 140.0) / 420.0).clamp(0.0, 1.0),
-                );
-                final topSongsT = Curves.easeOutCubic.transform(
-                  ((ms - 260.0) / 460.0).clamp(0.0, 1.0),
-                );
-
-                return ListView(
-                  controller: _scrollController,
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    topPad + 58,
-                    16,
-                    bottomPad + 160,
-                  ),
-                  children: [
-                    // Title
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
+          SafeArea(
+            top: false,
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(0, topPad + 10, 0, bottomPad + 16),
+              child: Column(
+                children: [
+                  // Minimal top header bar
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: SizedBox(
+                      height: 42,
                       child: Row(
                         children: [
+                        SizedBox(
+                          width: 44,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: _FrostedCircleIconButton(
+                              key: const ValueKey('soundprint_back_button'),
+                              isDark: isDark,
+                              icon: Icons.arrow_back_rounded,
+                              onTap: () => Navigator.of(context).maybePop(),
+                            ),
+                          ),
+                        ),
                           Expanded(
-                            child: Text(
-                              'Your Year, Replayed',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.4,
-                                color: primaryText,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Optional year selector pills when multiple years exist
-                    if (activeReport.availableYears.length > 1) ...[
-                      const SizedBox(height: 6),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: activeReport.availableYears.map((yr) {
-                            final selected = yr == activeReport.year;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    _requestedYear = yr;
-                                    _didStartCount = false;
-                                  });
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(50),
-                                    color: selected
-                                        ? const Color(0xFF7B5CF6)
-                                        : cardBg,
-                                  ),
-                                  child: Text(
-                                    '$yr',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: selected
-                                          ? Colors.white
-                                          : primaryText,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 10),
-
-                    // Card 1 — Hero Summary Card (#5B6CF9 -> #A259FF -> #F254B3)
-                    _ReplayHeroSummaryCard(
-                      year: activeReport.year,
-                      animHours: animHours,
-                      animPlaysText: _formatInt(animPlays),
-                      animUniqueText: _formatInt(animUnique),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Card 2 — 3 Mini Stat Cards Row
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _ReplayMiniStatCard(
-                            icon: Icons.calendar_month_rounded,
-                            iconTint: const Color(0xFF6D55F8),
-                            value: '$animDays',
-                            label: 'days listened',
-                            cardBg: cardBg,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _ReplayMiniStatCard(
-                            icon: Icons.local_fire_department_rounded,
-                            iconTint: const Color(0xFFEB6824),
-                            value: '$animStreak',
-                            label: 'day streak',
-                            cardBg: cardBg,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _ReplayMiniStatCard(
-                            icon: Icons.music_note_rounded,
-                            iconTint: const Color(0xFFEE4B9B),
-                            value: busiestMonthShort,
-                            label: 'busiest month',
-                            cardBg: cardBg,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Card 3 — "#1 song" Spotlight Card (staggered delay 140ms, translateY 22 -> 0)
-                    if (topSong != null) ...[
-                      const SizedBox(height: 14),
-                      Opacity(
-                        opacity: song1T,
-                        child: Transform.translate(
-                          offset: Offset(0, 22.0 * (1.0 - song1T)),
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF1F1816)
-                                  : const Color(0xFFFFF8F5),
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                            child: Row(
-                              children: [
-                                VyraArtworkImage(
-                                  songId: topSong.songId,
-                                  albumId: topSong.albumId,
-                                  albumName: topSong.album,
-                                  contentUri: topSong.contentUri,
-                                  filePath: topSong.filePath,
-                                  sizePx: 380,
-                                  width: 104,
-                                  height: 104,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(50),
-                                          color: const Color(0xFFEA6423)
-                                              .withValues(
-                                            alpha: isDark ? 0.24 : 0.14,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '#1 song',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: isDark
-                                                ? const Color(0xFFFF8E53)
-                                                : const Color(0xFFEA6423),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        topSong.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 17,
-                                          height: 1.24,
-                                          fontWeight: FontWeight.w700,
-                                          color: primaryText,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        topSong.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          color: secondaryText,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        '$animTopSongPlays ${animTopSongPlays == 1 ? 'play' : 'plays'}',
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                          fontFeatures:
-                                              VyraTheme.tabularFigures,
-                                          color: isDark
-                                              ? const Color(0xFFFF8E53)
-                                              : const Color(0xFFEA6423),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    // Card 4 — "Top songs" Card (ranked 1..5, staggered delay 260ms, translateY 26 -> 0)
-                    if (activeReport.topSongs.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Opacity(
-                        opacity: topSongsT,
-                        child: Transform.translate(
-                          offset: Offset(0, 26.0 * (1.0 - topSongsT)),
-                          child: Container(
-                            padding: const EdgeInsets.all(18),
-                            decoration: BoxDecoration(
-                              color: cardBg,
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Top songs',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: primaryText,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                for (var idx = 0;
-                                    idx < activeReport.topSongs.take(5).length;
-                                    idx++) ...[
-                                  if (idx > 0) const SizedBox(height: 12),
-                                  _TopSongRow(
-                                    rank: idx + 1,
-                                    song: activeReport.topSongs[idx],
-                                    primaryText: primaryText,
-                                    secondaryText: secondaryText,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    // Card 5 — "Your top artist" Card
-                    if (topArtist != null) ...[
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(24),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: isDark
-                                ? const [Color(0xFF231926), Color(0xFF1A1624)]
-                                : const [Color(0xFFFBF3F9), Color(0xFFF3EFFB)],
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Your top artist',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: primaryText,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              width: 124,
-                              height: 124,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  Container(
-                                    width: 118,
-                                    height: 118,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: const SweepGradient(
-                                        colors: [
-                                          Color(0xFFFF4D8D),
-                                          Color(0xFFF59E0B),
-                                          Color(0xFFFF4D8D),
-                                        ],
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: const Color(0xFFFF4D8D)
-                                              .withValues(alpha: 0.34),
-                                          blurRadius: 18,
-                                          spreadRadius: 1,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Container(
-                                    width: 110,
-                                    height: 110,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: isDark
-                                          ? const Color(0xFF1A1624)
-                                          : const Color(0xFFFBF3F9),
-                                    ),
-                                  ),
-                                  if (topArtist.albumId.isNotEmpty ||
-                                      topArtist.contentUri.isNotEmpty ||
-                                      topArtist.filePath.isNotEmpty)
-                                    VyraArtworkImage(
-                                      albumId: topArtist.albumId,
-                                      contentUri: topArtist.contentUri,
-                                      filePath: topArtist.filePath,
-                                      sizePx: 380,
-                                      width: 104,
-                                      height: 104,
-                                      borderRadius: BorderRadius.circular(52),
-                                    )
-                                  else
-                                    Container(
-                                      width: 104,
-                                      height: 104,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: [
-                                            Color(0xFFFF4D8D),
-                                            Color(0xFFF59E0B),
-                                          ],
-                                        ),
-                                      ),
-                                      child: const Icon(
-                                        Icons.person_rounded,
-                                        color: Colors.white,
-                                        size: 48,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              topArtist.artistName,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: primaryText,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(50),
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : Colors.white,
-                              ),
-                              child: Text(
-                                '${topArtist.playCount} ${topArtist.playCount == 1 ? 'play' : 'plays'}',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: primaryText,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _ReplayMiniInfoTile(
-                                    icon: Icons.calendar_month_rounded,
-                                    label: 'Busiest month',
-                                    value: busiestMonthFull,
-                                    tileBg: isDark
-                                        ? Colors.white.withValues(alpha: 0.08)
-                                        : Colors.white,
-                                    primaryText: primaryText,
-                                    secondaryText: secondaryText,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _ReplayMiniInfoTile(
-                                    icon: Icons.calendar_today_rounded,
-                                    label: 'Most on',
-                                    value: 'Weekdays',
-                                    tileBg: isDark
-                                        ? Colors.white.withValues(alpha: 0.08)
-                                        : Colors.white,
-                                    primaryText: primaryText,
-                                    secondaryText: secondaryText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-
-                    // Card 6 — "Fun facts" Card
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Fun facts',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: primaryText,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          _ReplayFunFactRow(
-                            icon: Icons.all_inclusive_rounded,
-                            label: 'Listening non-stop',
-                            value: '${avgSessionHours.toStringAsFixed(1)} hours',
-                            isDark: isDark,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                          const SizedBox(height: 14),
-                          _ReplayFunFactRow(
-                            icon: Icons.music_note_rounded,
-                            label: 'Songs on a listening day',
-                            value: '$avgSongsPerDay',
-                            isDark: isDark,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                          const SizedBox(height: 14),
-                          _ReplayFunFactRow(
-                            icon: Icons.calendar_month_rounded,
-                            label: 'Of the year with music',
-                            value: '$pctOfYear%',
-                            isDark: isDark,
-                            primaryText: primaryText,
-                            secondaryText: secondaryText,
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // Empty-year gentle hint card when no listening history yet
-                    if (!activeReport.hasData) ...[
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: cardBg,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          activeReport.summaryText,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.45,
-                            color: secondaryText,
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    // Card 7 — "Share your year" Exportable Story-Card Carousel
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(vertical: 18),
-                      decoration: BoxDecoration(
-                        color: cardBg,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            child: Text(
-                              'Share your year',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                                color: primaryText,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final cardW = constraints.maxWidth * 0.78;
-                              final cardH = (cardW * 14.5 / 9.0).clamp(320.0, 500.0);
-                              return SizedBox(
-                                height: cardH,
-                                child: PageView.builder(
-                                  controller: _pageController,
-                                  itemCount: 3,
-                                  onPageChanged: (i) =>
-                                      setState(() => _activePosterPage = i),
-                                  itemBuilder: (context, page) {
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      child: RepaintBoundary(
-                                        key: _posterKeys[page],
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(24),
-                                          child: switch (page) {
-                                            0 => _SharePosterYearInMusic(
-                                                report: activeReport,
-                                                totalHours: totalHours,
-                                                formatInt: _formatInt,
-                                              ),
-                                            1 => _SharePosterTopSongs(
-                                                report: activeReport,
-                                              ),
-                                            _ => _SharePosterTopArtist(
-                                                report: activeReport,
-                                                busiestMonthFull:
-                                                    busiestMonthFull,
-                                              ),
-                                          },
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Indicator dots
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: List.generate(3, (idx) {
-                              final selected = _activePosterPage == idx;
-                              return AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOutCubic,
-                                width: selected ? 16 : 5,
-                                height: 5,
-                                margin: const EdgeInsets.symmetric(horizontal: 3),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(50),
-                                  color: selected
-                                      ? (isDark
-                                          ? Colors.white
-                                          : const Color(0xFF141418))
-                                      : (isDark
-                                          ? Colors.white.withValues(alpha: 0.25)
-                                          : const Color(0xFFD0D0D6)),
-                                ),
-                              );
-                            }),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // "Share this picture" row
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            child: VyraPressScale(
-                              pressedScale: 0.975,
-                              onTap: () => _shareCurrentPoster(activeReport),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF22222A)
-                                      : const Color(0xFFF3F3F7),
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Container(
-                                      width: 38,
-                                      height: 38,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: isDark
-                                            ? Colors.white
-                                            : const Color(0xFF141418),
-                                      ),
-                                      child: Icon(
-                                        Icons.share_rounded,
-                                        size: 18,
-                                        color: isDark
-                                            ? const Color(0xFF141418)
-                                            : Colors.white,
+                                    Text(
+                                      'Soundprint $displayYear',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        color: textPrimary,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.2,
+                                        decoration: TextDecoration.none,
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Share this picture',
-                                            style: TextStyle(
-                                              fontSize: 14.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: primaryText,
-                                            ),
-                                          ),
-                                          Text(
-                                            'Send it as an image',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: secondaryText,
-                                            ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: coral,
+                                        shape: BoxShape.circle,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: coral.withValues(alpha: 0.55),
+                                            blurRadius: 6,
                                           ),
                                         ],
                                       ),
@@ -889,68 +371,445 @@ class _YourYearReplayedScreenState
                               ),
                             ),
                           ),
+                          SizedBox(
+                            width: 44,
+                            child: hasData
+                                ? Align(
+                                    alignment: Alignment.centerRight,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerRight,
+                                      child: Text(
+                                        '${_activePosterPage + 1} / 3',
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          color: textSecondary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: VyraTheme.tabularFigures,
+                                          decoration: TextDecoration.none,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
                         ],
                       ),
                     ),
-                  ],
-                );
-              },
-            ),
-
-          // Soft top status-bar gradient scrim fading in past 12px
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topPad + 58,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _isScrolled ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        canvasBg.withValues(alpha: 0.96),
-                        canvasBg.withValues(alpha: 0.0),
-                      ],
-                    ),
                   ),
-                ),
-              ),
-            ),
-          ),
 
-          // Scroll-adaptive Top Bar (bare icons at top -> 42px circular frosted pills when scrolled)
-          Positioned(
-            top: topPad + 8,
-            left: 14,
-            right: 14,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _ReplayTopIconButton(
-                  icon: Icons.chevron_left_rounded,
-                  tooltip: 'Back',
-                  isScrolled: _isScrolled,
-                  isDark: isDark,
-                  iconTint: primaryText,
-                  onTap: () => Navigator.pop(context),
-                ),
-                _ReplayTopIconButton(
-                  icon: Icons.ios_share_rounded,
-                  tooltip: 'Share',
-                  isScrolled: _isScrolled,
-                  isDark: isDark,
-                  iconTint: primaryText,
-                  onTap: () {
-                    final r = activeReport;
-                    if (r != null) _shareCurrentPoster(r);
-                  },
-                ),
-              ],
+                  // Optional year selector pills (only when multiple years exist)
+                  if (activeReport != null &&
+                      activeReport.availableYears.length > 1) ...[
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: activeReport.availableYears.map((yr) {
+                          final selected = yr == activeReport.year;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: VyraPressScale(
+                              pressedScale: 0.94,
+                              onTap: () {
+                                setState(() {
+                                  _requestedYear = yr;
+                                  _activePosterPage = 0;
+                                });
+                                if (_pageController.hasClients) {
+                                  _pageController.jumpToPage(0);
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? textPrimary
+                                      : (isDark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : const Color(0xFFE7E4DD)),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$yr',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: VyraTheme.tabularFigures,
+                                    color: selected
+                                        ? (isDark
+                                            ? const Color(0xFF000000)
+                                            : Colors.white)
+                                        : textSecondary,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(growable: false),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+
+                  // Main content area: Loading / Empty State / 3-Poster Editorial Carousel
+                  Expanded(
+                    child: activeReport == null
+                        ? Center(
+                            child: CircularProgressIndicator(
+                              color: coral,
+                              strokeWidth: 2.4,
+                            ),
+                          )
+                        : !activeReport.hasData
+                            ? Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 22),
+                                child: Center(
+                                  child: _EmptySoundprintCard(
+                                    year: activeReport.year,
+                                    isDark: isDark,
+                                  ),
+                                ),
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final maxCardHeight =
+                                      constraints.maxHeight.clamp(380.0, 560.0);
+                                  return PageView.builder(
+                                    controller: _pageController,
+                                    itemCount: 3,
+                                    physics: const BouncingScrollPhysics(),
+                                    onPageChanged: (idx) {
+                                      setState(() => _activePosterPage = idx);
+                                    },
+                                    itemBuilder: (context, idx) {
+                                      return AnimatedBuilder(
+                                        animation: _pageController,
+                                        builder: (context, child) {
+                                          var scale = 1.0;
+                                          if (_pageController.hasClients &&
+                                              _pageController
+                                                  .position.haveDimensions) {
+                                            final page =
+                                                _pageController.page ?? 0.0;
+                                            final dist =
+                                                (page - idx).abs().clamp(0.0, 1.0);
+                                            scale = 1.0 - (dist * 0.055);
+                                          } else {
+                                            scale = idx == _activePosterPage
+                                                ? 1.0
+                                                : 0.945;
+                                          }
+                                          return Center(
+                                            child: Transform.scale(
+                                              scale: scale,
+                                              child: child,
+                                            ),
+                                          );
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 6,
+                                          ),
+                                          child: ConstrainedBox(
+                                            constraints: BoxConstraints(
+                                              maxHeight: maxCardHeight,
+                                            ),
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(26),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                      alpha:
+                                                          isDark ? 0.52 : 0.16,
+                                                    ),
+                                                    blurRadius: 28,
+                                                    offset:
+                                                        const Offset(0, 14),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: RepaintBoundary(
+                                                key: _posterKeys[idx],
+                                                child: switch (idx) {
+                                                  0 => _OverviewPosterCard(
+                                                      key: const ValueKey(
+                                                        'soundprint_card_overview',
+                                                      ),
+                                                      report: activeReport,
+                                                      pulse: isCurrentYear
+                                                          ? pulse
+                                                          : null,
+                                                      durationValue:
+                                                          _formatHeroDuration(
+                                                        activeReport
+                                                            .totalListeningMs,
+                                                      ),
+                                                      durationSubtitle:
+                                                          _heroDurationSubtitle(
+                                                        activeReport
+                                                            .totalListeningMs,
+                                                      ),
+                                                      formatInt: _formatInt,
+                                                      formatHour: _formatHour,
+                                                    ),
+                                                  1 => _TopTracksPosterCard(
+                                                      key: const ValueKey(
+                                                        'soundprint_card_top_tracks',
+                                                      ),
+                                                      report: activeReport,
+                                                      songsById: songsById,
+                                                      resolveSong:
+                                                          _resolveSongForTopTrack,
+                                                      formatInt: _formatInt,
+                                                    ),
+                                                  _ => _TopArtistPosterCard(
+                                                      key: const ValueKey(
+                                                        'soundprint_card_top_artist',
+                                                      ),
+                                                      report: activeReport,
+                                                      artistSong: activeReport
+                                                                  .topArtists
+                                                                  .isNotEmpty
+                                                          ? _resolveSongForTopArtist(
+                                                              activeReport
+                                                                  .topArtists
+                                                                  .first,
+                                                              librarySongs,
+                                                              activeReport
+                                                                  .topSongs,
+                                                            )
+                                                          : null,
+                                                      onRepeatTrackTitle:
+                                                          activeReport
+                                                                  .topArtists
+                                                                  .isNotEmpty
+                                                              ? _resolveTopTrackForArtist(
+                                                                  activeReport
+                                                                      .topArtists
+                                                                      .first,
+                                                                  activeReport,
+                                                                )
+                                                              : null,
+                                                      formatInt: _formatInt,
+                                                    ),
+                                                },
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                  ),
+
+                  // Bottom action dock (animated capsule page dots + Save Card / Share)
+                  if (hasData) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(3, (idx) {
+                        final active = idx == _activePosterPage;
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          width: active ? 22 : 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? coral
+                                : (isDark
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : const Color(0xFF141416)
+                                        .withValues(alpha: 0.18)),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          // Primary: Save Card
+                          Expanded(
+                            child: VyraPressScale(
+                              pressedScale: 0.96,
+                              onTap: activeReport == null || _isSaving
+                                  ? null
+                                  : () => _saveCurrentPoster(activeReport),
+                              child: Container(
+                                key: const ValueKey('soundprint_save_button'),
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: textPrimary,
+                                  borderRadius: BorderRadius.circular(999),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.30 : 0.12,
+                                      ),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (_isSaving)
+                                            SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: isDark
+                                                    ? const Color(0xFF000000)
+                                                    : Colors.white,
+                                              ),
+                                            )
+                                          else
+                                            Icon(
+                                              Icons.download_rounded,
+                                              size: 18,
+                                              color: isDark
+                                                  ? const Color(0xFF000000)
+                                                  : Colors.white,
+                                            ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Save Card',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              color: isDark
+                                                  ? const Color(0xFF000000)
+                                                  : Colors.white,
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w700,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          // Secondary: Share
+                          Expanded(
+                            child: VyraPressScale(
+                              pressedScale: 0.96,
+                              onTap: activeReport == null || _isSharing
+                                  ? null
+                                  : () => _shareCurrentPoster(activeReport),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: BackdropFilter(
+                                  filter: ui.ImageFilter.blur(
+                                    sigmaX: 10,
+                                    sigmaY: 10,
+                                  ),
+                                  child: Container(
+                                    key: const ValueKey(
+                                      'soundprint_share_button',
+                                    ),
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? const Color(0x8820222E)
+                                          : const Color(0xB8FFFFFF),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: isDark
+                                            ? const Color(0x2EFFFFFF)
+                                            : const Color(0xD9FFFFFF),
+                                        width: 1.0,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (_isSharing)
+                                                SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                    color: textPrimary,
+                                                  ),
+                                                )
+                                              else
+                                                Icon(
+                                                  Icons.share_rounded,
+                                                  size: 17,
+                                                  color: textPrimary,
+                                                ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                'Share',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                  color: textPrimary,
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  decoration:
+                                                      TextDecoration.none,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else
+                    const SizedBox(height: 12),
+                ],
+              ),
             ),
           ),
         ],
@@ -959,75 +818,122 @@ class _YourYearReplayedScreenState
   }
 }
 
-class _ReplayTopIconButton extends StatelessWidget {
-  const _ReplayTopIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.isScrolled,
+/// Stationary multi-stop radial ambient backdrop matching Home's Velvet Slate / Satin Pearl palette.
+class _SoundprintAmbientBackdrop extends StatelessWidget {
+  const _SoundprintAmbientBackdrop({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      key: const ValueKey('soundprint_ambient_backdrop'),
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.55, -0.72),
+              radius: 1.0,
+              colors: isDark
+                  ? const [Color(0x6E6E2838), Color(0x00000000)]
+                  : const [Color(0x70F6C8BF), Color(0x00F3F1ED)],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.82, -0.10),
+              radius: 1.05,
+              colors: isDark
+                  ? const [Color(0x751E3A63), Color(0x00000000)]
+                  : const [Color(0x6BC5D8F5), Color(0x00F3F1ED)],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(-0.68, 0.62),
+              radius: 0.96,
+              colors: isDark
+                  ? const [Color(0x5C382257), Color(0x00000000)]
+                  : const [Color(0x57DED4F0), Color(0x00F3F1ED)],
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0.70, 0.88),
+              radius: 0.92,
+              colors: isDark
+                  ? const [Color(0x471A3B42), Color(0x00000000)]
+                  : const [Color(0x57F2E0C4), Color(0x00F3F1ED)],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FrostedCircleIconButton extends StatelessWidget {
+  const _FrostedCircleIconButton({
+    super.key,
     required this.isDark,
-    required this.iconTint,
+    required this.icon,
     required this.onTap,
   });
 
-  final IconData icon;
-  final String tooltip;
-  final bool isScrolled;
   final bool isDark;
-  final Color iconTint;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final pillBg = isDark
-        ? const Color(0xFF1E1E24).withValues(alpha: 0.90)
-        : Colors.white.withValues(alpha: 0.90);
-    final rim = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.black.withValues(alpha: 0.08);
-    final shadow = isDark
-        ? Colors.black.withValues(alpha: 0.45)
-        : Colors.black.withValues(alpha: 0.14);
-
     return VyraPressScale(
-      pressedScale: 0.90,
+      pressedScale: 0.92,
       onTap: onTap,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: SizedBox(
-          width: 42,
-          height: 42,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              AnimatedOpacity(
-                opacity: isScrolled ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: AnimatedScale(
-                  scale: isScrolled ? 1.0 : 0.78,
-                  duration: const Duration(milliseconds: 240),
-                  curve: Curves.easeOutBack,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: pillBg,
-                      border: Border.all(color: rim, width: 0.75),
-                      boxShadow: [
-                        BoxShadow(
-                          color: shadow,
-                          blurRadius: 12,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                  ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color:
+                  isDark ? const Color(0x36000000) : const Color(0x10141416),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipOval(
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isDark
+                    ? const Color(0x801F1F2B)
+                    : const Color(0xA8FFFFFF),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0x2EFFFFFF)
+                      : const Color(0xD9FFFFFF),
+                  width: 1.0,
                 ),
               ),
-              Icon(icon, color: iconTint, size: 22),
-            ],
+              child: Icon(
+                icon,
+                size: 18,
+                color: isDark
+                    ? const Color(0xFFF3F3F7)
+                    : const Color(0xFF141416),
+              ),
+            ),
           ),
         ),
       ),
@@ -1035,900 +941,1105 @@ class _ReplayTopIconButton extends StatelessWidget {
   }
 }
 
-class _ReplayHeroSummaryCard extends StatelessWidget {
-  const _ReplayHeroSummaryCard({
+class _EmptySoundprintCard extends StatelessWidget {
+  const _EmptySoundprintCard({
     required this.year,
-    required this.animHours,
-    required this.animPlaysText,
-    required this.animUniqueText,
+    required this.isDark,
   });
 
   final int year;
-  final double animHours;
-  final String animPlaysText;
-  final String animUniqueText;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 228),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF6B7BFF),
-            Color(0xFFA65BF7),
-            Color(0xFFEA5BB8),
-          ],
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: CustomPaint(painter: _HeroOrbsAndSparklesPainter()),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(50),
-                      color: Colors.white.withValues(alpha: 0.22),
-                    ),
-                    child: Text(
-                      '$year',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          animHours.toStringAsFixed(1),
-                          style: const TextStyle(
-                            fontSize: 56,
-                            height: 1.04,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: VyraTheme.tabularFigures,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        'hours of music',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white.withValues(alpha: 0.90),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    spacing: 28,
-                    runSpacing: 8,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            animPlaysText,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: VyraTheme.tabularFigures,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            'plays',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.80),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            animUniqueText,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: VyraTheme.tabularFigures,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            'different songs',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.80),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReplayMiniStatCard extends StatelessWidget {
-  const _ReplayMiniStatCard({
-    required this.icon,
-    required this.iconTint,
-    required this.value,
-    required this.label,
-    required this.cardBg,
-    required this.primaryText,
-    required this.secondaryText,
-  });
-
-  final IconData icon;
-  final Color iconTint;
-  final String value;
-  final String label;
-  final Color cardBg;
-  final Color primaryText;
-  final Color secondaryText;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: iconTint, size: 20),
-          const SizedBox(height: 8),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                fontFeatures: VyraTheme.tabularFigures,
-                color: primaryText,
-              ),
-            ),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: secondaryText),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TopSongRow extends StatelessWidget {
-  const _TopSongRow({
-    required this.rank,
-    required this.song,
-    required this.primaryText,
-    required this.secondaryText,
-  });
-
-  final int rank;
-  final WrappedTopSong song;
-  final Color primaryText;
-  final Color secondaryText;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 18,
-          child: Text(
-            '$rank',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              fontFeatures: VyraTheme.tabularFigures,
-              color: rank == 1 ? const Color(0xFFEA6423) : secondaryText,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        VyraArtworkImage(
-          songId: song.songId,
-          albumId: song.albumId,
-          albumName: song.album,
-          contentUri: song.contentUri,
-          filePath: song.filePath,
-          sizePx: 160,
-          width: 44,
-          height: 44,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                song.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: primaryText,
-                ),
-              ),
-              Text(
-                song.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: secondaryText),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '${song.playCount}×',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            fontFeatures: VyraTheme.tabularFigures,
-            color: rank == 1 ? const Color(0xFFEA6423) : primaryText,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ReplayMiniInfoTile extends StatelessWidget {
-  const _ReplayMiniInfoTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.tileBg,
-    required this.primaryText,
-    required this.secondaryText,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color tileBg;
-  final Color primaryText;
-  final Color secondaryText;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tileBg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: const Color(0xFF9B51E0), size: 16),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: secondaryText),
-          ),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: primaryText,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReplayFunFactRow extends StatelessWidget {
-  const _ReplayFunFactRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.isDark,
-    required this.primaryText,
-    required this.secondaryText,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
   final bool isDark;
-  final Color primaryText;
-  final Color secondaryText;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: isDark ? const Color(0xFF24242C) : const Color(0xFFEFEFF3),
-          ),
-          child: Icon(icon, color: secondaryText, size: 18),
+    final textPrimary =
+        isDark ? const Color(0xFFF3F3F7) : const Color(0xFF141416);
+    final textSecondary =
+        isDark ? const Color(0xFF8E8E9C) : const Color(0xFF6C6B70);
+    final coral = isDark ? const Color(0xFFFF5C6C) : const Color(0xFFE04B5A);
+
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxWidth: 340),
+      padding: const EdgeInsets.fromLTRB(24, 34, 24, 24),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0B0B0E) : const Color(0xFFFFFFFF),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: isDark ? const Color(0x22FFFFFF) : const Color(0x16141416),
+          width: 1.0,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(fontSize: 13.5, color: secondaryText),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: coral.withValues(alpha: isDark ? 0.16 : 0.11),
+              ),
+              child: Icon(
+                Icons.graphic_eq_rounded,
+                size: 26,
+                color: coral,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'No listening history yet for $year',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+                decoration: TextDecoration.none,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Play tracks locally in VYRA to unlock your real Overview, Top Tracks, and Top Artist posters.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textSecondary,
+                fontSize: 13.5,
+                height: 1.45,
+                decoration: TextDecoration.none,
+              ),
+            ),
+            const SizedBox(height: 20),
+            VyraDashedDivider(
+              horizontalPadding: 0,
+              color:
+                  isDark ? const Color(0x22FFFFFF) : const Color(0x1F141416),
+            ),
+            const SizedBox(height: 6),
+            _PosterWatermarkFooter(onLightPaper: !isDark),
+          ],
         ),
-        const SizedBox(width: 8),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w700,
-            fontFeatures: VyraTheme.tabularFigures,
-            color: primaryText,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _SharePosterYearInMusic extends StatelessWidget {
-  const _SharePosterYearInMusic({
+/// Card 1 — **Overview**: Editorial Obsidian-Velvet Listening Pulse Poster.
+class _OverviewPosterCard extends StatelessWidget {
+  const _OverviewPosterCard({
+    super.key,
     required this.report,
-    required this.totalHours,
+    required this.pulse,
+    required this.durationValue,
+    required this.durationSubtitle,
     required this.formatInt,
+    required this.formatHour,
   });
 
   final VyraWrappedReport report;
-  final double totalHours;
+  final PulseSnapshot? pulse;
+  final String durationValue;
+  final String durationSubtitle;
   final String Function(int) formatInt;
+  final String Function(int) formatHour;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF5D5FEF), Color(0xFF9B51E0)],
+    const coral = Color(0xFFFF5C6C);
+    final artistCount = (pulse != null && pulse!.uniqueArtists > report.topArtists.length)
+        ? pulse!.uniqueArtists
+        : report.topArtists.length;
+    final months = report.monthlyHighlights;
+    final peakMs = months.fold<int>(
+      0,
+      (best, m) => m.listenedMs > best ? m.listenedMs : best,
+    );
+    final peakHour = pulse?.peakHour;
+    final peakPhase = pulse?.peakPhaseLabel ?? '';
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF08080C),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(
+            color: const Color(0x24FFFFFF),
+            width: 1.0,
+          ),
         ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(painter: _Poster0SparklesPainter()),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Soft top-left coral-rose radial glow + subtle micro-rule lines
+            const Positioned.fill(
+              child: CustomPaint(
+                painter: _OverviewBackdropPainter(),
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _YearPill(year: report.year),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Your year\nin music',
-                      style: TextStyle(
-                        fontSize: 24,
-                        height: 1.16,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                  ],
-                ),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.bottomLeft,
-                    child: SizedBox(
-                      width: 240,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              totalHours.toStringAsFixed(1),
-                              style: const TextStyle(
-                                fontSize: 54,
-                                height: 1.04,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: VyraTheme.tabularFigures,
-                                color: Color(0xFFFFE14D),
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            'hours of music',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white.withValues(alpha: 0.90),
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _PosterStatTile(
-                                  value: formatInt(report.totalSongsPlayed),
-                                  label: 'plays',
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _PosterStatTile(
-                                  value: '${report.daysListened}',
-                                  label: 'days',
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _PosterStatTile(
-                                  value: '${report.longestStreakDays}',
-                                  label: 'streak',
-                                ),
+                    // Eyebrow row
+                    Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: coral,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Color(0x99FF5C6C),
+                                blurRadius: 8,
                               ),
                             ],
                           ),
-                          const _PosterWatermarkFooter(),
-                        ],
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'SOUNDPRINT // ${report.year}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFFB5B6C4),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Text(
+                            'YOUR YEAR',
+                            style: TextStyle(
+                              color: Color(0xFFEAEAF2),
+                              fontSize: 9.0,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const Spacer(flex: 2),
+
+                    // Hero listening time
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        durationValue,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 58,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -2.0,
+                          height: 1.0,
+                          fontFeatures: VyraTheme.tabularFigures,
+                          decoration: TextDecoration.none,
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SharePosterTopSongs extends StatelessWidget {
-  const _SharePosterTopSongs({required this.report});
-
-  final VyraWrappedReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF17B890), Color(0xFF1B9AAA), Color(0xFF2B82A6)],
-        ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(painter: _Poster1SparklesPainter()),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _YearPill(year: report.year),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Your top songs',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                    const SizedBox(height: 6),
+                    Text(
+                      durationSubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF9395A5),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
                         decoration: TextDecoration.none,
                       ),
                     ),
-                  ],
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+
+                    const SizedBox(height: 18),
+                    const VyraDashedDivider(
+                      horizontalPadding: 0,
+                      color: Color(0x2BFFFFFF),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 3-column mini stat strip
+                    Row(
                       children: [
-                        if (report.topSongs.isEmpty)
-                          Text(
-                            'Play songs in ${report.year} to fill your top list.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.white.withValues(alpha: 0.85),
-                              decoration: TextDecoration.none,
+                        Expanded(
+                          child: _OverviewMiniStat(
+                            label: 'PLAYS',
+                            value: formatInt(report.totalSongsPlayed),
+                          ),
+                        ),
+                        Expanded(
+                          child: _OverviewMiniStat(
+                            label: 'ARTISTS',
+                            value: formatInt(artistCount),
+                          ),
+                        ),
+                        Expanded(
+                          child: _OverviewMiniStat(
+                            label: 'BEST STREAK',
+                            value: '${report.longestStreakDays}d',
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const Spacer(flex: 2),
+
+                    // Optional real peak listening phase chip
+                    if (peakHour != null && peakPhase.isNotEmpty) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: coral.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: coral.withValues(alpha: 0.28),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.schedule_rounded,
+                              size: 12,
+                              color: coral,
                             ),
-                          )
-                        else
-                          for (var i = 0;
-                              i < report.topSongs.take(5).length;
-                              i++) ...[
-                            if (i > 0) const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                VyraArtworkImage(
-                                  songId: report.topSongs[i].songId,
-                                  albumId: report.topSongs[i].albumId,
-                                  albumName: report.topSongs[i].album,
-                                  contentUri: report.topSongs[i].contentUri,
-                                  filePath: report.topSongs[i].filePath,
-                                  sizePx: 160,
-                                  width: 34,
-                                  height: 34,
-                                  borderRadius: BorderRadius.circular(8),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                '$peakPhase · Peak ${formatHour(peakHour)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFFFD5D9),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: VyraTheme.tabularFigures,
+                                  decoration: TextDecoration.none,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        report.topSongs[i].title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.white,
-                                          decoration: TextDecoration.none,
-                                        ),
-                                      ),
-                                      Text(
-                                        report.topSongs[i].artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.78),
-                                          decoration: TextDecoration.none,
-                                        ),
-                                      ),
-                                    ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // Compact 12-month vertical capsule rhythm chart
+                    SizedBox(
+                      height: 62,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: List.generate(months.length, (i) {
+                          final m = months[i];
+                          final frac = peakMs > 0
+                              ? (m.listenedMs / peakMs).clamp(0.0, 1.0)
+                              : 0.0;
+                          final isPeak = peakMs > 0 && m.listenedMs == peakMs;
+                          final barH =
+                              m.listenedMs > 0 ? (9.0 + frac * 31.0) : 5.0;
+                          return Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: barH,
+                                  decoration: BoxDecoration(
+                                    color: isPeak
+                                        ? coral
+                                        : (m.listenedMs > 0
+                                            ? Colors.white
+                                                .withValues(alpha: 0.34)
+                                            : Colors.white
+                                                .withValues(alpha: 0.10)),
+                                    borderRadius: BorderRadius.circular(999),
                                   ),
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(height: 6),
                                 Text(
-                                  '${report.topSongs[i].playCount}×',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
+                                  m.monthLabel.isNotEmpty
+                                      ? m.monthLabel[0]
+                                      : '',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: isPeak
+                                        ? coral
+                                        : const Color(0xFF6B6D7C),
+                                    fontSize: 9,
+                                    fontWeight: isPeak
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
                                     decoration: TextDecoration.none,
                                   ),
                                 ),
                               ],
                             ),
-                          ],
-                      ],
+                          );
+                        }),
+                      ),
                     ),
-                  ),
+
+                    const Spacer(flex: 1),
+                    const _PosterWatermarkFooter(onLightPaper: false),
+                  ],
                 ),
-                const _PosterWatermarkFooter(),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SharePosterTopArtist extends StatelessWidget {
-  const _SharePosterTopArtist({
-    required this.report,
-    required this.busiestMonthFull,
+class _OverviewBackdropPainter extends CustomPainter {
+  const _OverviewBackdropPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final coralGlow = Paint()
+      ..shader = ui.Gradient.radial(
+        Offset(size.width * 0.18, size.height * 0.08),
+        size.width * 0.85,
+        const [Color(0x47FF5C6C), Color(0x0011121A)],
+      );
+    canvas.drawRect(Offset.zero & size, coralGlow);
+
+    final slateGlow = Paint()
+      ..shader = ui.Gradient.radial(
+        Offset(size.width * 0.92, size.height * 0.84),
+        size.width * 0.72,
+        const [Color(0x362C4270), Color(0x0011121A)],
+      );
+    canvas.drawRect(Offset.zero & size, slateGlow);
+
+    // Faint editorial micro-rule accents
+    final rulePaint = Paint()
+      ..color = const Color(0x0AFFFFFF)
+      ..strokeWidth = 0.75;
+    for (var i = 1; i <= 3; i++) {
+      final y = size.height * (0.20 * i);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), rulePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _OverviewMiniStat extends StatelessWidget {
+  const _OverviewMiniStat({
+    required this.label,
+    required this.value,
   });
 
-  final VyraWrappedReport report;
-  final String busiestMonthFull;
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
-    final artist = report.topArtists.firstOrNull;
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFE85D3F), Color(0xFFF48C36), Color(0xFFDF6A49)],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.4,
+              fontFeatures: VyraTheme.tabularFigures,
+              decoration: TextDecoration.none,
+            ),
+          ),
         ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(painter: _Poster2SparklesPainter()),
-          Padding(
-            padding: const EdgeInsets.all(20),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Color(0xFF7B7D8D),
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.9,
+            decoration: TextDecoration.none,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Card 2 — **Top Tracks**: Warm Gallery Ivory Magazine Ranking Poster.
+class _TopTracksPosterCard extends StatelessWidget {
+  const _TopTracksPosterCard({
+    super.key,
+    required this.report,
+    required this.songsById,
+    required this.resolveSong,
+    required this.formatInt,
+  });
+
+  final VyraWrappedReport report;
+  final Map<String, Song> songsById;
+  final Song? Function(WrappedTopSong, Map<String, Song>) resolveSong;
+  final String Function(int) formatInt;
+
+  @override
+  Widget build(BuildContext context) {
+    const paper = Color(0xFFF5F3EE);
+    const ink = Color(0xFF141418);
+    const muted = Color(0xFF6C6B70);
+    const coral = Color(0xFFE04B5A);
+    final tracks = report.topSongs.take(5).toList(growable: false);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: Container(
+        decoration: BoxDecoration(
+          color: paper,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(
+            color: const Color(0x18141418),
+            width: 1.0,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                // Magazine header
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    _YearPill(year: report.year),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Your top artist',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        decoration: TextDecoration.none,
-                      ),
-                    ),
-                  ],
-                ),
-                Flexible(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
+                    const Expanded(
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (artist != null &&
-                              (artist.albumId.isNotEmpty ||
-                                  artist.contentUri.isNotEmpty ||
-                                  artist.filePath.isNotEmpty))
-                            VyraArtworkImage(
-                              albumId: artist.albumId,
-                              contentUri: artist.contentUri,
-                              filePath: artist.filePath,
-                              sizePx: 380,
-                              width: 88,
-                              height: 88,
-                              borderRadius: BorderRadius.circular(22),
-                            )
-                          else
-                            Container(
-                              width: 88,
-                              height: 88,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(22),
-                                color: Colors.white.withValues(alpha: 0.22),
-                              ),
-                              child: const Icon(
-                                Icons.person_rounded,
-                                color: Colors.white,
-                                size: 42,
-                              ),
-                            ),
-                          const SizedBox(height: 8),
                           Text(
-                            artist?.artistName ?? '—',
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 19,
+                            'TOP TRACKS',
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                              letterSpacing: 1.6,
                               decoration: TextDecoration.none,
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          SizedBox(height: 2),
                           Text(
-                            '${artist?.playCount ?? 0} plays',
+                            'Heavy Rotation',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12.5,
-                              color: Colors.white.withValues(alpha: 0.88),
+                              color: ink,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
                               decoration: TextDecoration.none,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-                Column(
-                  children: [
-                    _PosterInfoRow(label: 'Busiest month', value: busiestMonthFull),
-                    const SizedBox(height: 6),
-                    const _PosterInfoRow(label: 'Most on', value: 'Weekdays'),
-                    const SizedBox(height: 6),
-                    _PosterInfoRow(
-                      label: 'Different songs',
-                      value: '${report.uniqueSongsCount}',
+                    const SizedBox(width: 8),
+                    Text(
+                      '${report.year}',
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.6,
+                        fontFeatures: VyraTheme.tabularFigures,
+                        decoration: TextDecoration.none,
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    const _PosterWatermarkFooter(),
                   ],
                 ),
+                const SizedBox(height: 14),
+                const VyraDashedDivider(
+                  horizontalPadding: 0,
+                  color: Color(0x28141418),
+                ),
+
+                // Ranked 01–05 list
+                Expanded(
+                  child: tracks.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No ranked tracks yet',
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        )
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            for (var i = 0; i < tracks.length; i++) ...[
+                              if (i > 0)
+                                const VyraDashedDivider(
+                                  horizontalPadding: 0,
+                                  dashWidth: 4,
+                                  dashGap: 4,
+                                  color: Color(0x1E141418),
+                                ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 24,
+                                      child: Text(
+                                        (i + 1).toString().padLeft(2, '0'),
+                                        style: TextStyle(
+                                          color: i == 0 ? coral : muted,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures:
+                                              VyraTheme.tabularFigures,
+                                          decoration: TextDecoration.none,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _TopTrackArtworkThumb(
+                                      song: resolveSong(tracks[i], songsById),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            tracks[i].title.isNotEmpty
+                                                ? tracks[i].title
+                                                : 'Unknown Track',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: ink,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              height: 1.18,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 1.5),
+                                          Text(
+                                            tracks[i].artist.isNotEmpty
+                                                ? tracks[i].artist
+                                                : 'Unknown Artist',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: muted,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w500,
+                                              height: 1.15,
+                                              decoration: TextDecoration.none,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          formatInt(tracks[i].playCount),
+                                          style: TextStyle(
+                                            color: i == 0 ? coral : ink,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures:
+                                                VyraTheme.tabularFigures,
+                                            height: 1.1,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                        const Text(
+                                          'plays',
+                                          style: TextStyle(
+                                            color: muted,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.1,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                ),
+
+                const _PosterWatermarkFooter(onLightPaper: true),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _YearPill extends StatelessWidget {
-  const _YearPill({required this.year});
-  final int year;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(50),
-        color: Colors.white.withValues(alpha: 0.22),
-      ),
-      child: Text(
-        '$year',
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
-          decoration: TextDecoration.none,
         ),
       ),
     );
   }
 }
 
-class _PosterStatTile extends StatelessWidget {
-  const _PosterStatTile({required this.value, required this.label});
-  final String value;
-  final String label;
+class _TopTrackArtworkThumb extends StatelessWidget {
+  const _TopTrackArtworkThumb({required this.song});
+
+  final Song? song;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        color: Colors.white.withValues(alpha: 0.18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 9.5,
-              color: Colors.white.withValues(alpha: 0.82),
-              decoration: TextDecoration.none,
-            ),
-          ),
-        ],
-      ),
+    if (song == null) {
+      return Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE4E1D9),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: const Icon(
+          Icons.music_note_rounded,
+          size: 18,
+          color: Color(0xFF7B797E),
+        ),
+      );
+    }
+    return VyraArtworkImage.fromSong(
+      song!,
+      key: ValueKey('sp_track_art_${song!.id}'),
+      sizePx: 140,
+      width: 40,
+      height: 40,
+      borderRadius: BorderRadius.circular(9),
+      showBorder: false,
+      fit: BoxFit.cover,
+      alignment: Alignment.center,
     );
   }
 }
 
-class _PosterInfoRow extends StatelessWidget {
-  const _PosterInfoRow({required this.label, required this.value});
-  final String label;
-  final String value;
+/// Card 3 — **Top Artist**: Dynamic Artwork-Tinted Spotlight Poster.
+class _TopArtistPosterCard extends ConsumerWidget {
+  const _TopArtistPosterCard({
+    super.key,
+    required this.report,
+    required this.artistSong,
+    required this.onRepeatTrackTitle,
+    required this.formatInt,
+  });
+
+  final VyraWrappedReport report;
+  final Song? artistSong;
+  final String? onRepeatTrackTitle;
+  final String Function(int) formatInt;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        color: Colors.white.withValues(alpha: 0.18),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: Colors.white.withValues(alpha: 0.85),
-                decoration: TextDecoration.none,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final topArtist = report.topArtists.firstOrNull;
+    final palette = artistSong == null
+        ? null
+        : ref
+            .watch(
+              vyraPaletteProvider(
+                ArtworkRequest.fromSong(artistSong!, sizePx: 128),
+              ),
+            )
+            .value;
+
+    // Luminance-clamped velvety tint derived from #1 artist cover art
+    final Color baseTop;
+    final Color baseBottom;
+    final Color haloTint;
+    if (palette != null) {
+      final pHsl = HSLColor.fromColor(Color(palette.primaryArgb));
+      final sHsl = HSLColor.fromColor(Color(palette.secondaryArgb));
+      baseTop = HSLColor.fromAHSL(
+        1.0,
+        pHsl.hue,
+        pHsl.saturation.clamp(0.28, 0.62),
+        pHsl.lightness.clamp(0.20, 0.30),
+      ).toColor();
+      baseBottom = HSLColor.fromAHSL(
+        1.0,
+        sHsl.hue,
+        sHsl.saturation.clamp(0.22, 0.50),
+        sHsl.lightness.clamp(0.08, 0.14),
+      ).toColor();
+      haloTint = HSLColor.fromAHSL(
+        1.0,
+        pHsl.hue,
+        pHsl.saturation.clamp(0.45, 0.85),
+        pHsl.lightness.clamp(0.60, 0.76),
+      ).toColor();
+    } else {
+      baseTop = const Color(0xFF222536);
+      baseBottom = const Color(0xFF10121B);
+      haloTint = const Color(0xFFFF5C6C);
+    }
+
+    final minutes =
+        topArtist != null ? (topArtist.listenedMs / 60000).round() : 0;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(26),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [baseTop, baseBottom],
+          ),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.22),
+            width: 1.0,
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Soft centered ambient spotlight behind portrait
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0.0, -0.22),
+                    radius: 0.78,
+                    colors: [
+                      haloTint.withValues(alpha: 0.28),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              decoration: TextDecoration.none,
+            Material(
+              type: MaterialType.transparency,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxHeight < 500;
+                  final portraitSize = compact ? 108.0 : 136.0;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+                    child: Column(
+                      children: [
+                        Text(
+                          'MOST PLAYED ARTIST · ${report.year}',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.74),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.35,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                        const Spacer(flex: 2),
+
+                        // Large centered circular portrait with halo ring & #01 badge
+                        SizedBox(
+                          width: portraitSize + 14,
+                          height: portraitSize + 20,
+                          child: Stack(
+                            alignment: Alignment.topCenter,
+                            children: [
+                              Container(
+                                width: portraitSize + 12,
+                                height: portraitSize + 12,
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: haloTint.withValues(alpha: 0.55),
+                                    width: 1.4,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: haloTint.withValues(alpha: 0.28),
+                                      blurRadius: 24,
+                                    ),
+                                  ],
+                                ),
+                                child: artistSong == null
+                                    ? Container(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: Colors.white
+                                              .withValues(alpha: 0.12),
+                                        ),
+                                        child: const Icon(
+                                          Icons.person_rounded,
+                                          size: 52,
+                                          color: Colors.white70,
+                                        ),
+                                      )
+                                    : VyraArtworkImage.fromSong(
+                                        artistSong!,
+                                        key: ValueKey(
+                                          'sp_artist_art_${artistSong!.id}',
+                                        ),
+                                        sizePx: 360,
+                                        width: portraitSize,
+                                        height: portraitSize,
+                                        borderRadius: BorderRadius.circular(
+                                          portraitSize / 2,
+                                        ),
+                                        showBorder: false,
+                                        fit: BoxFit.cover,
+                                        alignment: Alignment.center,
+                                      ),
+                              ),
+                              Positioned(
+                                bottom: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0E0F16),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: haloTint.withValues(alpha: 0.72),
+                                      width: 1.0,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    '#01',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                      fontFeatures: VyraTheme.tabularFigures,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        SizedBox(height: compact ? 14 : 20),
+
+                        // Artist name
+                        Text(
+                          topArtist?.artistName ?? 'Unknown Artist',
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: compact ? 22 : 26,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                            height: 1.12,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+
+                        SizedBox(height: compact ? 14 : 18),
+                        VyraDashedDivider(
+                          horizontalPadding: 12,
+                          color: Colors.white.withValues(alpha: 0.24),
+                        ),
+                        SizedBox(height: compact ? 12 : 16),
+
+                        // Balanced 2-stat row (MINUTES, PLAYS)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    formatInt(minutes),
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: VyraTheme.tabularFigures,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'MINUTES',
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.64),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.1,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 30,
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    formatInt(topArtist?.playCount ?? 0),
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: VyraTheme.tabularFigures,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'PLAYS',
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.64),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.1,
+                                      decoration: TextDecoration.none,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        if (onRepeatTrackTitle != null &&
+                            onRepeatTrackTitle!.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              'On repeat · $onRepeatTrackTitle',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const Spacer(flex: 2),
+                        const _PosterWatermarkFooter(onLightPaper: false),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
 class _PosterWatermarkFooter extends StatelessWidget {
-  const _PosterWatermarkFooter();
+  const _PosterWatermarkFooter({this.onLightPaper = false});
+
+  final bool onLightPaper;
 
   @override
   Widget build(BuildContext context) {
+    final vyraColor = onLightPaper
+        ? const Color(0xFF0D0D10)
+        : Colors.white.withValues(alpha: 0.96);
+    final byColor = onLightPaper
+        ? const Color(0xFF606068)
+        : Colors.white.withValues(alpha: 0.72);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Material(
@@ -1967,7 +2078,7 @@ class _PosterWatermarkFooter extends StatelessWidget {
                           fontSize: 9.5,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.25,
-                          color: Colors.white.withValues(alpha: 0.96),
+                          color: vyraColor,
                           decoration: TextDecoration.none,
                         ),
                       ),
@@ -1980,7 +2091,7 @@ class _PosterWatermarkFooter extends StatelessWidget {
                           fontSize: 8.5,
                           fontWeight: FontWeight.w500,
                           letterSpacing: 0.15,
-                          color: Colors.white.withValues(alpha: 0.78),
+                          color: byColor,
                           decoration: TextDecoration.none,
                         ),
                       ),
@@ -1994,147 +2105,4 @@ class _PosterWatermarkFooter extends StatelessWidget {
       ),
     );
   }
-}
-
-void _drawFourPointSparkle(
-  Canvas canvas,
-  Offset center,
-  double radius,
-  Color color,
-) {
-  final inner = radius * 0.28;
-  final path = Path()
-    ..moveTo(center.dx, center.dy - radius)
-    ..quadraticBezierTo(
-      center.dx + inner,
-      center.dy - inner,
-      center.dx + radius,
-      center.dy,
-    )
-    ..quadraticBezierTo(
-      center.dx + inner,
-      center.dy + inner,
-      center.dx,
-      center.dy + radius,
-    )
-    ..quadraticBezierTo(
-      center.dx - inner,
-      center.dy + inner,
-      center.dx - radius,
-      center.dy,
-    )
-    ..quadraticBezierTo(
-      center.dx - inner,
-      center.dy - inner,
-      center.dx,
-      center.dy - radius,
-    )
-    ..close();
-  canvas.drawPath(path, Paint()..color = color);
-}
-
-class _HeroOrbsAndSparklesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawCircle(
-      Offset(size.width * 0.90, size.height * 0.15),
-      size.shortestSide * 0.42,
-      Paint()..color = Colors.white.withValues(alpha: 0.14),
-    );
-    canvas.drawCircle(
-      Offset(size.width * 0.12, size.height * 0.88),
-      size.shortestSide * 0.34,
-      Paint()..color = Colors.white.withValues(alpha: 0.08),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.82, size.height * 0.32),
-      9,
-      Colors.white.withValues(alpha: 0.65),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.72, size.height * 0.18),
-      5,
-      Colors.white.withValues(alpha: 0.50),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.88, size.height * 0.54),
-      6,
-      Colors.white.withValues(alpha: 0.42),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _Poster0SparklesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.85, size.height * 0.14),
-      8,
-      Colors.white.withValues(alpha: 0.60),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.16, size.height * 0.30),
-      6,
-      Colors.white.withValues(alpha: 0.45),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.78, size.height * 0.56),
-      5,
-      Colors.white.withValues(alpha: 0.40),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _Poster1SparklesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.88, size.height * 0.12),
-      7,
-      Colors.white.withValues(alpha: 0.55),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.14, size.height * 0.80),
-      5,
-      Colors.white.withValues(alpha: 0.40),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _Poster2SparklesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.86, size.height * 0.14),
-      8,
-      Colors.white.withValues(alpha: 0.60),
-    );
-    _drawFourPointSparkle(
-      canvas,
-      Offset(size.width * 0.18, size.height * 0.24),
-      5,
-      Colors.white.withValues(alpha: 0.45),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

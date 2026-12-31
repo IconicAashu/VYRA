@@ -78,6 +78,21 @@ Future<void> main() async {
   );
 }
 
+class _VyraScrollBehavior extends MaterialScrollBehavior {
+  const _VyraScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) => vyraScrollPhysics;
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) =>
+      child;
+}
+
 class VyraApp extends ConsumerWidget {
   const VyraApp({super.key});
 
@@ -93,6 +108,7 @@ class VyraApp extends ConsumerWidget {
     return MaterialApp(
       title: 'VYRA',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _VyraScrollBehavior(),
       themeMode: themeMode,
       theme: VyraTheme.buildTheme(
         brightness: Brightness.light,

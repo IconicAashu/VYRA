@@ -67,6 +67,9 @@ abstract interface class VyraPlatformBridge {
   /// Opens the OS media output switcher dialog/panel.
   Future<bool> openOutputDevicePicker();
 
+  /// Opens Android Bluetooth settings cleanly as a fallback.
+  Future<bool> openBluetoothSettings();
+
   /// Attaches native Android AudioFX effects to the ExoPlayer audio session ID.
   Future<bool> attachAudioEffects(int sessionId);
 
@@ -95,6 +98,14 @@ abstract interface class VyraPlatformBridge {
   /// Opens native file picker (`ACTION_OPEN_DOCUMENT`) for a backup JSON file,
   /// copies it into cacheDir, and returns `{status: 'picked'|'cancelled'|'error', filePath?, fileName?, message?}`.
   Future<Map<String, Object?>> importBackupWithPicker();
+
+  /// Saves PNG image bytes directly into `Pictures/VYRA` via Android MediaStore
+  /// (API 29+ Scoped Storage with `IS_PENDING`, no `WRITE_EXTERNAL_STORAGE` needed).
+  /// Returns `{status: 'saved'|'error', path?, message?}`.
+  Future<Map<String, Object?>> saveImageToGallery({
+    required List<int> bytes,
+    required String fileName,
+  });
 
   /// Sets a song as default ringtone / notification / alarm via Android RingtoneManager.
   /// Returns `'ok'`, `'permission_required'`, or `'failed'`.
@@ -146,4 +157,13 @@ abstract interface class VyraPlatformBridge {
   Future<String?> getLastCrashLog();
   Future<void> clearLastCrashLog();
   Future<void> appendCrashLog(String text);
+
+  /// Pushes the latest playback & quick-shelf snapshot to Android home-screen widgets.
+  Future<void> updateHomeWidget(Map<String, Object?> payload);
+
+  /// Reads and clears any pending widget action launched while Flutter was cold.
+  Future<Map<String, String>?> consumePendingWidgetCommand();
+
+  /// Emits widget transport / favorite / quick-track / open-player commands.
+  Stream<Map<String, String>> get widgetCommands;
 }

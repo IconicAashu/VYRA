@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="152dp"
+    android:viewportWidth="300"
+    android:viewportHeight="152">
+    <path
+        android:fillColor="@color/vyra_widget_preview_card"
+        android:strokeColor="@color/vyra_widget_preview_rim"
+        android:strokeWidth="1.2"
+        android:pathData="M24,2 L276,2 Q298,2 298,24 L298,128 Q298,150 276,150 L24,150 Q2,150 2,128 L2,24 Q2,2 24,2 Z" />
+    <path
+        android:fillColor="#26FF3B30"
+        android:pathData="M24,2 L200,2 L150,96 L2,96 L2,24 Q2,2 24,2 Z" />
+    <!-- Hero cover -->
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M28,16 L66,16 Q80,16 80,30 L80,68 Q80,82 66,82 L28,82 Q14,82 14,68 L14,30 Q14,16 28,16 Z" />
+    <!-- Title + artist + progress -->
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M98,26 L204,26 Q207,26 207,29.5 Q207,33 204,33 L98,33 Q94,33 94,29.5 Q94,26 98,26 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_subtitle"
+        android:pathData="M98,41 L162,41 Q165,41 165,43.5 Q165,46 162,46 L98,46 Q94,46 94,43.5 Q94,41 98,41 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_progress_track"
+        android:pathData="M96,62 L240,62 Q242,62 242,64 Q242,66 240,66 L96,66 Q94,66 94,64 Q94,62 96,62 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M96,62 L182,62 Q184,62 184,64 Q184,66 182,66 L96,66 Q94,66 94,64 Q94,62 96,62 Z" />
+    <!-- Top-right heart -->
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M273,37 C273,37 265,31.8 265,26.3 C265,23.5 267.2,21.5 269.7,21.5 C271.2,21.5 272.2,22.3 273,23.4 C273.8,22.3 274.8,21.5 276.3,21.5 C278.8,21.5 281,23.5 281,26.3 C281,31.8 273,37 273,37 Z" />
+    <!-- Bottom transport controls -->
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M36,112 L27,119 L36,126 Z M24,112 L26.5,112 L26.5,126 L24,126 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_accent"
+        android:pathData="M73,99 A20,20 0 1,0 73,139 A20,20 0 1,0 73,99 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M68.5,111.5 L80.5,119 L68.5,126.5 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_title"
+        android:pathData="M110,112 L119,119 L110,126 Z M120,112 L122.5,112 L122.5,126 L120,126 Z" />
+    <!-- 3 quick song mini tiles -->
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M158,98 L182,98 Q191,98 191,107 L191,131 Q191,140 182,140 L158,140 Q149,140 149,131 L149,107 Q149,98 158,98 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M206,98 L230,98 Q239,98 239,107 L239,131 Q239,140 230,140 L206,140 Q197,140 197,131 L197,107 Q197,98 206,98 Z" />
+    <path
+        android:fillColor="@color/vyra_widget_preview_art"
+        android:pathData="M254,98 L278,98 Q287,98 287,107 L287,131 Q287,140 278,140 L254,140 Q245,140 245,131 L245,107 Q245,98 254,98 Z" />
+</vector>

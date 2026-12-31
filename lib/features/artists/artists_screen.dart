@@ -8,11 +8,10 @@ import '../../core/models/library_aggregator.dart';
 import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/vyra_artist_avatar.dart';
-import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
-import '../../ui/components/vyra_view_mode_switcher.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../root/pinned_settings_gear.dart';
 
 /// Exact 2 sort options for Artists tab.
 enum _ArtistSortOption {
@@ -166,15 +165,6 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
     );
   }
 
-  (Color bg, Color fg) _rankBadgeColors(int index, bool isDark) =>
-      switch (index) {
-        0 => (const Color(0xFFF5B73B), const Color(0xFF1F1600)), // #1 Gold
-        1 => (const Color(0xFFD1D6E0), const Color(0xFF1C1E26)), // #2 Silver
-        2 => (const Color(0xFFE0965E), const Color(0xFF2A1200)), // #3 Bronze
-        _ => isDark
-            ? (const Color(0xFF26262E), const Color(0xFFF2F2F5))
-            : (const Color(0xFFF4F4F7), const Color(0xFF18181D)), // #4-#10 Light pill
-      };
 
   @override
   Widget build(BuildContext context) {
@@ -185,16 +175,9 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
         ref.watch(aggregatedLibraryProvider.select((l) => l.artists));
     final customizations = ref.watch(artistCustomizationsProvider);
     final sorted = _sortArtists(artists);
-    final viewMode = ref.watch(
-      vyraViewPrefsProvider.select((p) => p.artistsViewMode),
-    );
     final activeArtist = ref.watch(
       playbackSnapshotProvider.select((s) => s.value?.currentSong?.artist),
     );
-    final topArtists = (List<ArtistListEntry>.of(artists)
-          ..sort((a, b) => b.totalPlays.compareTo(a.totalPlays)))
-        .take(10)
-        .toList(growable: false);
     final topPad = MediaQuery.paddingOf(context).top;
     final bridge = ref.read(vyraPlatformBridgeProvider);
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
@@ -206,9 +189,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
         CustomScrollView(
           controller: _scrollController,
           scrollCacheExtent: const ScrollCacheExtent.pixels(700),
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
+          physics: vyraScrollPhysics,
           slivers: [
             // Header ("Artists" 30px ExtraBold + right person icon+count, below gear lane)
             SliverToBoxAdapter(
@@ -255,227 +236,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
               ),
             ),
 
-            // Plush elevated "Your top artists" sparkle card (top 10, #1-#10 pills)
-            if (topArtists.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: isDark
-                            ? const [Color(0xFF1F1F26), Color(0xFF15151B)]
-                            : const [Color(0xFFF2F3F6), Color(0xFFDDDFE5)],
-                      ),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.14)
-                            : Colors.white.withValues(alpha: 0.85),
-                        width: 1.0,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(
-                            alpha: isDark ? 0.36 : 0.10,
-                          ),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(23),
-                      child: Stack(
-                        children: [
-                          // Clearly visible geometric cosmic orbital arcs & 4-point sparkles
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                painter: _TopArtistsSparklePainter(
-                                  isDark: isDark,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                  child: Text(
-                                    'Your top artists',
-                                    style: TextStyle(
-                                      color: tokens.textPrimary,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 112,
-                                  child: ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    physics: const BouncingScrollPhysics(),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    itemCount: topArtists.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(width: 12),
-                                    itemBuilder: (context, index) {
-                                      final entry = topArtists[index];
-                                      final key = LibraryAggregator.normalize(
-                                        entry.summary.name,
-                                      );
-                                      final customPic =
-                                          customizations[key]?.picturePath;
-                                      final (badgeBg, badgeFg) =
-                                          _rankBadgeColors(index, isDark);
-                                      return VyraPressScale(
-                                        pressedScale: 0.94,
-                                        onTap: () => widget
-                                            .onOpenArtist(entry.summary.name),
-                                        child: SizedBox(
-                                          width: 82,
-                                          child: Column(
-                                            children: [
-                                              SizedBox(
-                                                width: 74,
-                                                height: 74,
-                                                child: Stack(
-                                                  clipBehavior: Clip.none,
-                                                  children: [
-                                                    Container(
-                                                      decoration: BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        boxShadow: [
-                                                          BoxShadow(
-                                                            color: Colors.black
-                                                                .withValues(
-                                                              alpha: isDark
-                                                                  ? 0.36
-                                                                  : 0.12,
-                                                            ),
-                                                            blurRadius: 10,
-                                                            offset:
-                                                                const Offset(
-                                                              0,
-                                                              4,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                      child:
-                                                          _ArtistPortraitCircle(
-                                                        size: 74,
-                                                        entry: entry,
-                                                        customPicturePath:
-                                                            customPic,
-                                                      ),
-                                                    ),
-                                                    Positioned(
-                                                      top: -3,
-                                                      left: -4,
-                                                      child: Container(
-                                                        key: ValueKey(
-                                                          'top_artist_rank_${index + 1}',
-                                                        ),
-                                                        constraints:
-                                                            const BoxConstraints(
-                                                          minWidth: 26,
-                                                          minHeight: 22,
-                                                        ),
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
-                                                          horizontal: 5,
-                                                        ),
-                                                        alignment:
-                                                            Alignment.center,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color: badgeBg,
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(11),
-                                                          border: Border.all(
-                                                            color: isDark
-                                                                ? const Color(
-                                                                    0xFF1B1B22,
-                                                                  )
-                                                                : const Color(
-                                                                    0xFFECEDF1,
-                                                                  ),
-                                                            width: 2.0,
-                                                          ),
-                                                          boxShadow: [
-                                                            BoxShadow(
-                                                              color: Colors
-                                                                  .black
-                                                                  .withValues(
-                                                                alpha: isDark
-                                                                    ? 0.36
-                                                                    : 0.12,
-                                                              ),
-                                                              blurRadius: 5,
-                                                              offset:
-                                                                  const Offset(
-                                                                0,
-                                                                2,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        child: Text(
-                                                          '#${index + 1}',
-                                                          style: TextStyle(
-                                                            color: badgeFg,
-                                                            fontSize: 10,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                            fontFeatures: VyraTheme
-                                                                .tabularFigures,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                              const SizedBox(height: 6),
-                                              VyraFadingText(
-                                                entry.summary.name,
-                                                useShaderFade: true,
-                                                style: TextStyle(
-                                                  color: tokens.textPrimary,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Action Controls Row: 38×38 Sort | 38×38 Locate | 40px 3-Mode View Switcher
+            // Rounded & Bold Action Controls (Locked to 3-col circular grid — NO view switcher!)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
@@ -486,37 +247,101 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
                       onTap: () => _openSortPopup(context),
                       child: Container(
                         key: _sortBtnKey,
-                        width: 38,
-                        height: 38,
+                        height: 41,
+                        padding: const EdgeInsets.symmetric(horizontal: 17),
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: isDark
-                              ? const Color(0xFF1E1E24)
-                              : Colors.white,
+                          color: tokens.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
+                          borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.10)
-                                : Colors.black.withValues(alpha: 0.06),
-                            width: 0.6,
+                            color: tokens.isDark
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.34 : 0.08,
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.sort_rounded,
+                              size: 19,
+                              color: tokens.isDark
+                                  ? const Color(0xFFFFFFFF)
+                                  : const Color(0xFF000000),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              _sort.label,
+                              style: TextStyle(
+                                color: tokens.isDark
+                                    ? const Color(0xFFFFFFFF)
+                                    : const Color(0xFF000000),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
                               ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
                             ),
                           ],
                         ),
-                        child: Icon(
-                          Icons.sort_rounded,
-                          size: 18,
-                          color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    VyraPressScale(
+                      pressedScale: 0.90,
+                      onTap: () {
+                        bridge.triggerHaptic(type: 'click', enabled: haptics);
+                        setState(() => _asc = !_asc);
+                      },
+                      child: Container(
+                        width: 41,
+                        height: 41,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: tokens.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
+                          border: Border.all(
+                            color: tokens.isDark
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
+                          ),
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                        ),
+                        child: Center(
+                          child: Icon(
+                            _asc
+                                ? Icons.arrow_upward_rounded
+                                : Icons.arrow_downward_rounded,
+                            size: 20,
+                            weight: 700,
+                            color: tokens.isDark
+                                ? const Color(0xFFFFFFFF)
+                                : const Color(0xFF000000),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 9),
+                    const SizedBox(width: 10),
                     VyraPressScale(
                       pressedScale: 0.90,
                       onTap: () {
@@ -538,11 +363,7 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
                           return;
                         }
                         setState(() => _highlightedArtist = activeArtist);
-                        final rowOffset = switch (viewMode) {
-                          VyraViewMode.grid3 => (idx ~/ 3) * 165.0,
-                          VyraViewMode.grid2 => (idx ~/ 2) * 225.0,
-                          VyraViewMode.list => idx * 64.0,
-                        };
+                        final rowOffset = (idx ~/ 3) * 165.0;
                         _scrollController.animateTo(
                           (160.0 + rowOffset).clamp(
                             0.0,
@@ -558,49 +379,46 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
                         });
                       },
                       child: Container(
-                        width: 38,
-                        height: 38,
+                        width: 41,
+                        height: 41,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: isDark
-                              ? const Color(0xFF1E1E24)
-                              : Colors.white,
+                          color: tokens.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFFFFFFF),
                           border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.10)
-                                : Colors.black.withValues(alpha: 0.06),
-                            width: 0.6,
+                            color: tokens.isDark
+                                ? const Color(0x28FFFFFF)
+                                : const Color(0x14000000),
+                            width: tokens.isDark ? 0.8 : 0.6,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(
-                                alpha: isDark ? 0.34 : 0.08,
-                              ),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
+                          boxShadow: tokens.isDark
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
                         ),
-                        child: Icon(
-                          Icons.near_me_rounded,
-                          size: 18,
-                          color: tokens.textPrimary,
+                        child: Center(
+                          child: Icon(
+                            Icons.near_me_rounded,
+                            size: 19,
+                            color: tokens.isDark
+                                ? const Color(0xFFFFFFFF)
+                                : const Color(0xFF000000),
+                          ),
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    VyraViewModeSwitcher(
-                      mode: viewMode,
-                      onChanged: (m) => ref
-                          .read(vyraViewPrefsProvider.notifier)
-                          .setArtistsViewMode(m),
                     ),
                   ],
                 ),
               ),
             ),
 
-            // Smooth 220ms AnimatedSwitcher across 3 view modes
+            // Permanently locked 3-column circular grid view
             if (sorted.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -613,40 +431,19 @@ class _ArtistsScreenState extends ConsumerState<ArtistsScreen>
               )
             else
               SliverToBoxAdapter(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: KeyedSubtree(
-                    key: ValueKey('artists_mode_${viewMode.name}'),
-                    child: switch (viewMode) {
-                      VyraViewMode.grid2 => _ArtistsCircularGrid(
-                          artists: sorted,
-                          cols: 2,
-                          customizations: customizations,
-                          highlightedArtist: _highlightedArtist,
-                          onOpenArtist: widget.onOpenArtist,
-                        ),
-                      VyraViewMode.grid3 => _ArtistsCircularGrid(
-                          artists: sorted,
-                          cols: 3,
-                          customizations: customizations,
-                          highlightedArtist: _highlightedArtist,
-                          onOpenArtist: widget.onOpenArtist,
-                        ),
-                      VyraViewMode.list => _ArtistsList(
-                          artists: sorted,
-                          customizations: customizations,
-                          onOpenArtist: widget.onOpenArtist,
-                        ),
-                    },
-                  ),
+                child: _ArtistsCircularGrid(
+                  artists: sorted,
+                  cols: 3,
+                  customizations: customizations,
+                  highlightedArtist: _highlightedArtist,
+                  onOpenArtist: widget.onOpenArtist,
                 ),
               ),
 
             SliverToBoxAdapter(
               child: SizedBox(
-                height: MediaQuery.paddingOf(context).bottom + 176,
+                height: MediaQuery.paddingOf(context).bottom +
+                    VyraTabLayout.scrollBottomClearance,
               ),
             ),
           ],
@@ -892,113 +689,6 @@ class _ArtistsCircularGrid extends StatelessWidget {
       },
     );
   }
-}
-
-class _ArtistsList extends StatelessWidget {
-  const _ArtistsList({
-    required this.artists,
-    required this.customizations,
-    required this.onOpenArtist,
-  });
-
-  final List<ArtistListEntry> artists;
-  final Map<String, dynamic> customizations;
-  final void Function(String artistName) onOpenArtist;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    return Column(
-      children: [
-        for (final entry in artists)
-          InkWell(
-            onTap: () => onOpenArtist(entry.summary.name),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  _ArtistPortraitCircle(
-                    size: 48,
-                    entry: entry,
-                    customPicturePath: customizations[
-                            LibraryAggregator.normalize(entry.summary.name)]
-                        ?.picturePath as String?,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        VyraFadingText(
-                          entry.summary.name,
-                          style: TextStyle(
-                            color: tokens.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          entry.subtitle,
-                          style: TextStyle(
-                            color: tokens.textMuted,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _TopArtistsSparklePainter extends CustomPainter {
-  const _TopArtistsSparklePainter({required this.isDark});
-
-  final bool isDark;
-
-  void _drawSparkle(Canvas canvas, Offset center, double r, Paint paint) {
-    final path = Path()
-      ..moveTo(center.dx, center.dy - r)
-      ..quadraticBezierTo(center.dx, center.dy, center.dx + r, center.dy)
-      ..quadraticBezierTo(center.dx, center.dy, center.dx, center.dy + r)
-      ..quadraticBezierTo(center.dx, center.dy, center.dx - r, center.dy)
-      ..quadraticBezierTo(center.dx, center.dy, center.dx, center.dy - r)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.14)
-          : Colors.black.withValues(alpha: 0.12);
-    final origin = Offset(size.width - 14, 14);
-    canvas.drawCircle(origin, 26, arcPaint);
-    canvas.drawCircle(origin, 48, arcPaint);
-    canvas.drawCircle(origin, 72, arcPaint);
-
-    final sparklePaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.26)
-          : Colors.black.withValues(alpha: 0.22);
-    _drawSparkle(canvas, Offset(size.width - 30, 24), 12, sparklePaint);
-    _drawSparkle(canvas, Offset(size.width - 66, 20), 7.5, sparklePaint);
-    _drawSparkle(canvas, Offset(size.width - 18, 54), 6.5, sparklePaint);
-    _drawSparkle(canvas, Offset(size.width - 96, 36), 6, sparklePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TopArtistsSparklePainter old) =>
-      old.isDark != isDark;
 }
 
 class _ArtistsSortPopup extends StatefulWidget {

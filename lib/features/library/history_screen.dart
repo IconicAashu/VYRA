@@ -5,18 +5,21 @@ import '../../data/db/vyra_database.dart';
 import '../../providers/vyra_providers.dart';
 import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/song_options_sheet.dart';
-import '../../ui/components/vyra_artwork_image.dart';
-import '../../ui/components/vyra_dividers.dart';
-import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
+import '../../ui/components/vyra_song_row.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../root/pinned_settings_gear.dart';
 
 /// Dedicated chronological listening history screen pushed from Library tab.
 ///
-/// Reads real `listening_sessions` joined with `songs_cache`, groups entries
-/// under uppercase **`TODAY`**, **`YESTERDAY`**, and **`EARLIER`** labels,
-/// and supports clearing history with confirmation while preserving stats/Wrapped.
+/// Mirrors the **Apple Music / iOS `Songs` list** 1:1 via `VyraSongRow` +
+/// `SliverFixedExtentList(itemExtent: 62.0)`:
+/// - `46×46` (`9px` radius) cover artwork, `TextOverflow.ellipsis` (no edge fade)
+/// - Crisp bold title (`w600`, `#000000`/`#FFFFFF`) + muted artist (`w400`, `#6E6E73`/`#8E8E93`)
+/// - Right-aligned muted `tabular-nums` relative timestamp beside horizontal `⋯`
+/// - `0.5px` left-indented hairline dividers hidden after last & around active row
+/// - Subtle Apple-red active highlight + animated `RepaintBoundary` 3-bar equalizer
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({
     super.key,
@@ -105,7 +108,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       context: context,
       useRootNavigator: true,
       builder: (ctx) => AlertDialog(
-        backgroundColor: tokens.isDark ? const Color(0xFF1F1F25) : Colors.white,
+        backgroundColor: tokens.isDark ? const Color(0xFF1C1C1E) : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Clear listening history?'),
         content: const Text(
@@ -138,10 +141,25 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final activeSongId = ref.watch(
       playbackSnapshotProvider.select((s) => s.value?.currentSong?.id),
     );
+    final isPlaying = ref.watch(
+      playbackSnapshotProvider.select((s) => s.value?.isPlaying ?? false),
+    );
     final bridge = ref.read(vyraPlatformBridgeProvider);
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
+
+    final canvasBg = isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
+    final primaryInk =
+        isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    final secondaryInk =
+        isDark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73);
+    final hairline =
+        isDark ? const Color(0xFF2C2C2E) : const Color(0xFFC6C6C8);
+    final appleRed =
+        isDark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+    final activeTint =
+        isDark ? const Color(0x1FFF453A) : const Color(0x12FF3B30);
 
     ref.listen<int>(subScreenScrollTopProvider, (prev, next) {
       if (prev != next && _scrollController.hasClients) {
@@ -158,146 +176,83 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final now = DateTime.now();
     final grouped = _groupEntries(entries, now);
 
-    List<Widget> buildGroup(String label, List<ListeningHistoryEntry> items, int baseIndex) {
+    List<Widget> buildGroup(
+      String label,
+      List<ListeningHistoryEntry> items,
+      int baseIndex,
+    ) {
       if (items.isEmpty) return const [];
       return [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
             child: Text(
               label,
               style: TextStyle(
-                color: tokens.textMuted,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.0,
+                color: secondaryInk,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+                decoration: TextDecoration.none,
               ),
             ),
           ),
         ),
-        SliverList.builder(
-          itemCount: items.length,
-          itemBuilder: (context, index) {
-            final entry = items[index];
-            final song = entry.song;
-            final isLast = index == items.length - 1;
-            final isActive = activeSongId == song.id;
-            final timeLabel = _formatHistoryTime(entry.playedAtMs, now);
-            final subtitle =
-                timeLabel.isNotEmpty ? '${song.artist} · $timeLabel' : song.artist;
-            return RepaintBoundary(
-              child: Stack(
-                children: [
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: () {
-                        bridge.triggerHaptic(type: 'click', enabled: haptics);
-                        ref.read(vyraAudioHandlerProvider).playQueue(
-                              queue,
-                              startIndex: baseIndex + index,
-                            );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 7, 6, 7),
-                        child: Row(
-                          children: [
-                            VyraArtworkImage.fromSong(
-                              song,
-                              sizePx: 140,
-                              width: 42,
-                              height: 42,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  VyraFadingText(
-                                    song.title,
-                                    style: TextStyle(
-                                      color: isActive
-                                          ? tokens.accent
-                                          : tokens.textPrimary,
-                                      fontSize: 15,
-                                      fontWeight: isActive
-                                          ? FontWeight.w700
-                                          : FontWeight.w600,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  VyraFadingText(
-                                    subtitle,
-                                    style: TextStyle(
-                                      color: tokens.textMuted,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w400,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Builder(
-                              builder: (btnCtx) => IconButton(
-                                icon: Icon(
-                                  Icons.more_vert_rounded,
-                                  size: 20,
-                                  color: tokens.textMuted,
-                                ),
-                                onPressed: () {
-                                  final box =
-                                      btnCtx.findRenderObject() as RenderBox?;
-                                  final pos = box?.localToGlobal(
-                                    Offset(
-                                      box.size.width / 2,
-                                      box.size.height / 2,
-                                    ),
-                                  );
-                                  showVyraSongOptionsSheet(
-                                    context: context,
-                                    song: song,
-                                    anchorPosition: pos,
-                                    onShowAlbum: () =>
-                                        widget.onOpenAlbum(song.albumId),
-                                    onShowArtist: () =>
-                                        widget.onOpenArtist(song.artist),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+        SliverFixedExtentList(
+          itemExtent: 62.0,
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final entry = items[index];
+              final song = entry.song;
+              final isLast = index == items.length - 1;
+              final isActive = activeSongId == song.id;
+              final isNextActive = index + 1 < items.length &&
+                  activeSongId == items[index + 1].song.id;
+              final showDivider = !isLast && !isActive && !isNextActive;
+              final timeLabel = _formatHistoryTime(entry.playedAtMs, now);
+
+              return RepaintBoundary(
+                child: VyraSongRow(
+                  song: song,
+                  rowHeight: 60,
+                  artworkSize: 46,
+                  artworkRadius: 9,
+                  trailingMeta: timeLabel,
+                  isActive: isActive,
+                  isPlaying: isActive && isPlaying,
+                  showBottomDivider: showDivider,
+                  useHorizontalMoreIcon: true,
+                  dividerColor: hairline,
+                  accentColor: appleRed,
+                  activeRowColor: activeTint,
+                  activeBorderRadius: 11,
+                  showMoreOnActive: true,
+                  animateEqualizer: true,
+                  onTap: () {
+                    bridge.triggerHaptic(type: 'click', enabled: haptics);
+                    ref.read(vyraAudioHandlerProvider).playQueue(
+                          queue,
+                          startIndex: baseIndex + index,
+                        );
+                  },
+                  onMoreTapAt: (pos) => showVyraSongOptionsSheet(
+                    context: context,
+                    song: song,
+                    anchorPosition: pos,
+                    onShowAlbum: () => widget.onOpenAlbum(song.albumId),
+                    onShowArtist: () => widget.onOpenArtist(song.artist),
                   ),
-                  if (!isLast)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: IgnorePointer(
-                        child: VyraInsetDivider(
-                          startIndent: 70,
-                          endIndent: 16,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : Colors.black.withValues(alpha: 0.07),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
+                ),
+              );
+            },
+            childCount: items.length,
+          ),
         ),
       ];
     }
 
     return Scaffold(
-      backgroundColor: tokens.canvas,
+      backgroundColor: canvasBg,
       body: Stack(
         children: [
           Scrollbar(
@@ -306,9 +261,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             radius: const Radius.circular(2),
             child: CustomScrollView(
               controller: _scrollController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              physics: vyraScrollPhysics,
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
@@ -322,10 +276,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 30,
+                              color: primaryInk,
+                              fontSize: 32,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
+                              letterSpacing: -0.6,
                               decoration: TextDecoration.none,
                             ),
                           ),
@@ -346,14 +300,20 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 vertical: 7,
                               ),
                               decoration: BoxDecoration(
-                                color: tokens.softPill,
+                                color: isDark
+                                    ? const Color(0xFF1C1C1E)
+                                    : const Color(0xFFFFFFFF),
                                 borderRadius: BorderRadius.circular(50),
+                                border: Border.all(
+                                  color: hairline.withValues(alpha: 0.6),
+                                  width: 0.6,
+                                ),
                               ),
                               child: Text(
                                 'Clear',
                                 style: TextStyle(
-                                  color: tokens.textPrimary,
-                                  fontSize: 13,
+                                  color: appleRed,
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                   decoration: TextDecoration.none,
                                 ),
@@ -366,7 +326,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ),
 
                 SliverToBoxAdapter(
-                  child: Container(height: 0.75, color: tokens.divider),
+                  child: Container(height: 0.5, color: hairline),
                 ),
 
                 if (historyAsync.isLoading && entries.isEmpty)
@@ -394,19 +354,21 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               height: 72,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: tokens.softPill,
+                                color: isDark
+                                    ? const Color(0xFF1C1C1E)
+                                    : const Color(0xFFFFFFFF),
                               ),
                               child: Icon(
                                 Icons.history_rounded,
                                 size: 32,
-                                color: tokens.textMuted,
+                                color: secondaryInk,
                               ),
                             ),
                             const SizedBox(height: 16),
                             Text(
                               'No listening history yet',
                               style: TextStyle(
-                                color: tokens.textPrimary,
+                                color: primaryInk,
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
                                 decoration: TextDecoration.none,
@@ -417,7 +379,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               'Songs you play will appear here in order.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: tokens.textMuted,
+                                color: secondaryInk,
                                 fontSize: 13.5,
                                 decoration: TextDecoration.none,
                               ),
@@ -442,7 +404,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 ],
 
                 SliverToBoxAdapter(
-                  child: SizedBox(height: bottomPad + 176),
+                  child: SizedBox(
+                    height: bottomPad + VyraTabLayout.scrollBottomClearance,
+                  ),
                 ),
               ],
             ),
@@ -468,8 +432,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        tokens.canvas.withValues(alpha: 0.96),
-                        tokens.canvas.withValues(alpha: 0.0),
+                        canvasBg.withValues(alpha: 0.96),
+                        canvasBg.withValues(alpha: 0.0),
                       ],
                     ),
                   ),
@@ -498,7 +462,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     shape: BoxShape.circle,
                     color: scrolled
                         ? (isDark
-                            ? const Color(0xFF1E1E24).withValues(alpha: 0.94)
+                            ? const Color(0xFF1C1C1E).withValues(alpha: 0.94)
                             : Colors.white.withValues(alpha: 0.94))
                         : Colors.transparent,
                     border: scrolled
@@ -524,9 +488,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   child: Icon(
                     Icons.chevron_left_rounded,
                     size: 28,
-                    color: isDark
-                        ? const Color(0xFFF2F2F5)
-                        : const Color(0xFF1A1A1E),
+                    color: primaryInk,
                   ),
                 ),
               ),

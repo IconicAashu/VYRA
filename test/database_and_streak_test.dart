@@ -123,8 +123,8 @@ void main() {
         durationMs: 210000,
       );
       await db.replaceSongsCache([targetSong, keepSong, legacySong]);
-      await db.recordRecentPlay('s_legacy');
-      await db.recordRecentPlay('s_legacy');
+      await db.recordRecentPlay('s_legacy', dedupWindow: false);
+      await db.recordRecentPlay('s_legacy', dedupWindow: false);
 
       final backfilled = await db.backfillMissingSessionsFromRecentPlays([
         targetSong,
@@ -215,6 +215,44 @@ void main() {
       final streak = ListeningAnalyticsCalculator.calculateStreak(stats, today: today);
       expect(streak.currentStreakDays, 0);
       expect(streak.longestStreakDays, 2);
+    });
+  });
+
+  group('VyraDatabase play history dedup debounce', () {
+    test('ignores duplicate recordRecentPlay calls for same song within 20s', () async {
+      final db = await VyraDatabase.openWithFactory(
+        databaseFactoryFfi,
+        inMemoryDatabasePath,
+      );
+      addTearDown(db.close);
+      await db.replaceSongsCache(const [
+        Song(
+          id: 'dup1',
+          title: 'BAILA LENTO',
+          artist: 'sma\$her',
+          album: 'BAILA LENTO',
+          albumId: 'al_1',
+          durationMs: 84000,
+          contentUri: 'content://dup1',
+        ),
+        Song(
+          id: 'dup2',
+          title: 'Dandelions',
+          artist: 'Ruth B.',
+          album: 'Safe Haven',
+          albumId: 'al_2',
+          durationMs: 233000,
+          contentUri: 'content://dup2',
+        ),
+      ]);
+
+      await db.recordRecentPlay('dup1');
+      await db.recordRecentPlay('dup1'); // immediate duplicate -> ignored
+      await db.recordRecentPlay('dup2'); // different song -> logged
+      final entries = await db.getListeningHistory();
+      expect(entries.length, 2);
+      expect(entries.first.song.id, 'dup2');
+      expect(entries.last.song.id, 'dup1');
     });
   });
 }

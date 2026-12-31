@@ -1,22 +1,21 @@
 import 'dart:math' as math;
 
-import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/models.dart';
 import '../../providers/vyra_providers.dart';
-import '../../providers/vyra_ui_providers.dart';
 import '../../ui/components/song_options_sheet.dart';
-import '../../ui/components/vyra_artwork_image.dart';
-import '../../ui/components/vyra_dividers.dart';
-import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/components/vyra_song_row.dart';
 import '../../ui/theme/vyra_motion.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../root/pinned_settings_gear.dart';
+import '../settings/settings_screen.dart';
 
+/// Full **Apple Music / iOS** `Songs` screen (`#FFFFFF` Light / `#000000`
+/// AMOLED Dark, `#FF3B30` / `#FF453A` Apple Red accent).
 class SongsScreen extends ConsumerStatefulWidget {
   const SongsScreen({
     super.key,
@@ -25,6 +24,7 @@ class SongsScreen extends ConsumerStatefulWidget {
     required this.onCompactChanged,
     required this.onOpenAlbum,
     required this.onOpenArtist,
+    this.onOpenLibrary,
   });
 
   final int scrollToTopTrigger;
@@ -32,6 +32,7 @@ class SongsScreen extends ConsumerStatefulWidget {
   final ValueChanged<bool> onCompactChanged;
   final void Function(String albumId) onOpenAlbum;
   final void Function(String artistName) onOpenArtist;
+  final VoidCallback? onOpenLibrary;
 
   @override
   ConsumerState<SongsScreen> createState() => _SongsScreenState();
@@ -40,7 +41,6 @@ class SongsScreen extends ConsumerStatefulWidget {
 class _SongsScreenState extends ConsumerState<SongsScreen>
     with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   final _scrollController = ScrollController();
-  final _sortButtonKey = GlobalKey();
   final _isScrolledNotifier = ValueNotifier<bool>(false);
   late final AnimationController _daisySpinController;
 
@@ -102,7 +102,8 @@ class _SongsScreenState extends ConsumerState<SongsScreen>
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
     bridge.triggerHaptic(type: 'tick', enabled: haptics);
 
-    final added = await ref.read(libraryProvider.notifier).scanLibraryIncremental();
+    final added =
+        await ref.read(libraryProvider.notifier).scanLibraryIncremental();
     await Future<void>.delayed(const Duration(milliseconds: 360));
 
     if (!mounted) return;
@@ -172,86 +173,231 @@ class _SongsScreenState extends ConsumerState<SongsScreen>
     return _asc ? list : list.reversed.toList(growable: false);
   }
 
-  void _locatePlaying(List<Song> sortedSongs, String? activeId) {
-    if (activeId == null) {
-      ref.read(vyraToastProvider.notifier).show('Nothing is playing');
-      return;
-    }
-    final idx = sortedSongs.indexWhere((s) => s.id == activeId);
-    if (idx < 0) {
-      ref.read(vyraToastProvider.notifier).show('Nothing is playing');
-      return;
-    }
-    setState(() => _highlightedSongId = activeId);
-    final target = (200.0 + idx * 62.5).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
+  void _openSettings() {
+    final bridge = ref.read(vyraPlatformBridgeProvider);
+    final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
+    bridge.triggerHaptic(type: 'click', enabled: haptics);
+    Navigator.of(context, rootNavigator: true).push(
+      vyraPushRoute<void>(const SettingsScreen()),
     );
-    _scrollController.animateTo(
-      target,
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeOutCubic,
-    );
-    Future.delayed(const Duration(milliseconds: 2200), () {
-      if (mounted && _highlightedSongId == activeId) {
-        setState(() => _highlightedSongId = null);
-      }
-    });
   }
 
-  void _showFloatingSortPopup() {
+  void _showFilterSortSheet() {
     final bridge = ref.read(vyraPlatformBridgeProvider);
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
     bridge.triggerHaptic(type: 'click', enabled: haptics);
 
-    final box =
-        _sortButtonKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context, rootOverlay: true).context.findRenderObject()
-            as RenderBox?;
-    final anchorPos = box != null && overlay != null
-        ? box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay)
-        : Offset(16, MediaQuery.paddingOf(context).top + 220);
+    final isDark = VyraTheme.of(context).isDark;
+    final appleRed = isDark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+    final primaryInk = isDark ? Colors.white : Colors.black;
+    final secondaryInk =
+        isDark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73);
+    final sheetBg = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    final chipBg = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7);
+    final divider = isDark ? const Color(0xFF38383A) : const Color(0xFFC6C6C8);
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
 
-    final media = MediaQuery.of(context);
-    const popupW = 248.0;
-    final left = anchorPos.dx.clamp(16.0, media.size.width - popupW - 16.0);
-    final top = anchorPos.dy.clamp(
-      media.padding.top + 12,
-      media.size.height - media.padding.bottom - 310,
-    );
+    final quickItems = const <(String, LibrarySortOption, bool)>[
+      ('All', LibrarySortOption.mostPlayed, false),
+      ('Recent', LibrarySortOption.dateAddedDesc, false),
+      ('A–Z', LibrarySortOption.titleAsc, true),
+      ('Duration', LibrarySortOption.durationDesc, false),
+    ];
+    final sortOptions = const <(LibrarySortOption, String, IconData)>[
+      (LibrarySortOption.titleAsc, 'Title', Icons.sort_by_alpha_rounded),
+      (LibrarySortOption.artistAsc, 'Artist', Icons.account_circle_outlined),
+      (LibrarySortOption.albumAsc, 'Album', Icons.album_outlined),
+      (
+        LibrarySortOption.dateAddedDesc,
+        'Date Added',
+        Icons.calendar_today_outlined,
+      ),
+      (
+        LibrarySortOption.dateModifiedDesc,
+        'Date Modified',
+        Icons.edit_calendar_outlined,
+      ),
+      (LibrarySortOption.mostPlayed, 'Most Played', Icons.trending_up_rounded),
+    ];
 
-    showGeneralDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss sort menu',
-      barrierColor: const Color.fromRGBO(0, 0, 0, 0.34),
-      transitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (ctx, _, _) => _SongsSortPopupOverlay(
-        left: left,
-        top: top,
-        width: popupW,
-        currentSort: _sort,
-        ascending: _asc,
-        onSelect: (opt) {
-          Navigator.of(ctx).pop();
-          bridge.triggerHaptic(type: 'click', enabled: haptics);
-          setState(() {
-            if (_sort == opt) {
-              _asc = !_asc;
-            } else {
-              _sort = opt;
-              _asc = opt == LibrarySortOption.titleAsc ||
-                  opt == LibrarySortOption.artistAsc ||
-                  opt == LibrarySortOption.albumAsc;
-            }
-          });
-        },
-      ),
-      transitionBuilder: (ctx, anim, _, child) => FadeTransition(
-        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
-        child: child,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        margin: EdgeInsets.fromLTRB(12, 0, 12, bottomPad + 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
+        ),
+        decoration: BoxDecoration(
+          color: sheetBg,
+          borderRadius: BorderRadius.circular(20),
+          border: isDark
+              ? Border.all(color: const Color(0x1CFFFFFF), width: 0.5)
+              : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: divider,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Filter & Sort',
+                        style: TextStyle(
+                          color: primaryInk,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.3,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        setState(() => _asc = !_asc);
+                      },
+                      icon: Icon(
+                        _asc
+                            ? Icons.arrow_upward_rounded
+                            : Icons.arrow_downward_rounded,
+                        size: 16,
+                        color: appleRed,
+                      ),
+                      label: Text(
+                        _asc ? 'Ascending' : 'Descending',
+                        style: TextStyle(
+                          color: appleRed,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in quickItems)
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          bridge.triggerHaptic(type: 'click', enabled: haptics);
+                          setState(() {
+                            _sort = item.$2;
+                            _asc = item.$3;
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _sort == item.$2 ? appleRed : chipBg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            item.$1,
+                            style: TextStyle(
+                              color:
+                                  _sort == item.$2 ? Colors.white : primaryInk,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                for (var i = 0; i < sortOptions.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 38),
+                      child: Container(height: 0.5, color: divider),
+                    ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      final opt = sortOptions[i];
+                      Navigator.pop(ctx);
+                      bridge.triggerHaptic(type: 'click', enabled: haptics);
+                      setState(() {
+                        if (_sort == opt.$1) {
+                          _asc = !_asc;
+                        } else {
+                          _sort = opt.$1;
+                          _asc = opt.$1 == LibrarySortOption.titleAsc ||
+                              opt.$1 == LibrarySortOption.artistAsc ||
+                              opt.$1 == LibrarySortOption.albumAsc;
+                        }
+                      });
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            sortOptions[i].$3,
+                            size: 19,
+                            color: _sort == sortOptions[i].$1
+                                ? appleRed
+                                : secondaryInk,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              sortOptions[i].$2,
+                              style: TextStyle(
+                                color: primaryInk,
+                                fontSize: 15.5,
+                                fontWeight: _sort == sortOptions[i].$1
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                          if (_sort == sortOptions[i].$1)
+                            Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: appleRed,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -259,8 +405,19 @@ class _SongsScreenState extends ConsumerState<SongsScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
+    final isDark = VyraTheme.of(context).isDark;
+    final canvas = isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    final appleRed = isDark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+    final redTint =
+        isDark ? const Color(0x24FF453A) : const Color(0x16FF3B30);
+    final activeTint =
+        isDark ? const Color(0x1FFF453A) : const Color(0x12FF3B30);
+    final hairline =
+        isDark ? const Color(0xFF2C2C2E) : const Color(0xFFC6C6C8);
+    final primaryInk = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    final secondaryInk =
+        isDark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73);
+
     final rawSongs = ref.watch(libraryProvider.select((s) => s.songs));
     final sorted = _sortSongs(rawSongs);
     final activeSongId = ref.watch(
@@ -269,451 +426,337 @@ class _SongsScreenState extends ConsumerState<SongsScreen>
     final isPlaying = ref.watch(
       playbackSnapshotProvider.select((s) => s.value?.isPlaying ?? false),
     );
-    final showDuration = ref.watch(
-      vyraSettingsProvider.select((s) => s.showSongDurationInLists),
+    final isShuffleEnabled = ref.watch(
+      playbackSnapshotProvider.select((s) => s.value?.isShuffleEnabled ?? false),
     );
-    final showTopSong = ref.watch(
-      vyraViewPrefsProvider.select((p) => p.showTopSongBanner),
-    );
-    final topSong = showTopSong && rawSongs.isNotEmpty
-        ? (List<Song>.of(rawSongs)
-              ..sort((a, b) => b.playCount.compareTo(a.playCount)))
-            .first
-        : null;
     final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
     final bridge = ref.read(vyraPlatformBridgeProvider);
     final haptics = ref.read(vyraSettingsProvider).hapticFeedbackEnabled;
 
-    return Stack(
-      children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: _onScrollNotification,
-          child: Scrollbar(
-            controller: _scrollController,
-            thickness: 3.5,
-            radius: const Radius.circular(2),
-            child: CustomScrollView(
+    return ColoredBox(
+      color: canvas,
+      child: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: Scrollbar(
               controller: _scrollController,
-              scrollCacheExtent: const ScrollCacheExtent.pixels(700),
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                // 1. Clean Header: "Songs" + count below shared PinnedSettingsGear lane
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, topPad + 54, 16, 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Songs',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 30,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
-                              height: 1.12,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.music_note_outlined,
-                              size: 16,
-                              color: isDark
-                                  ? tokens.textMuted
-                                  : const Color(0xFF7A7A84),
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              '${rawSongs.length}',
-                              style: TextStyle(
-                                color: isDark
-                                    ? tokens.textMuted
-                                    : const Color(0xFF7A7A84),
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: VyraTheme.tabularFigures,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // 2. TOP SONG Artwork-Tinted Pastel Spotlight Banner (`minHeight: 82`, `radius: 22`)
-                if (topSong != null)
+              thickness: 3.0,
+              radius: const Radius.circular(2),
+              child: CustomScrollView(
+                controller: _scrollController,
+                scrollCacheExtent: const ScrollCacheExtent.pixels(700),
+                physics: vyraScrollPhysics,
+                slivers: [
+                  // 1. Large Title Row: "Songs" + subtle inline count (relaxed topInset + 64 posture)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      child: _TopSongSpotlightBanner(
-                        song: topSong,
-                        onTap: () {
-                          bridge.triggerHaptic(
-                            type: 'click',
-                            enabled: haptics,
-                          );
-                          final idx =
-                              sorted.indexWhere((s) => s.id == topSong.id);
-                          ref.read(vyraAudioHandlerProvider).playQueue(
-                                sorted,
-                                startIndex: idx >= 0 ? idx : 0,
-                              );
-                        },
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        topPad + VyraTabLayout.tabHeaderTopOffset,
+                        16,
+                        14,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Songs',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: primaryInk,
+                                fontSize: 33,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
+                                height: 1.08,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${rawSongs.length}',
+                            style: TextStyle(
+                              color: secondaryInk,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                              fontFeatures: VyraTheme.tabularFigures,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
 
-                // 3. Exact Sleek Action Controls Row: 38×38 Sort | 38×38 Locate | 40px Nested Play/Shuffle Split-Pill
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Row(
-                      children: [
-                        VyraPressScale(
-                          pressedScale: 0.90,
-                          onTap: _showFloatingSortPopup,
-                          child: Container(
-                            key: _sortButtonKey,
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isDark
-                                  ? const Color(0xFF1E1E24)
-                                  : Colors.white,
-                              border: Border.all(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.10)
-                                    : Colors.black.withValues(alpha: 0.06),
-                                width: 0.6,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.34 : 0.08,
-                                  ),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              Icons.sort_rounded,
-                              size: 18,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        VyraPressScale(
-                          pressedScale: 0.90,
-                          onTap: () {
-                            bridge.triggerHaptic(
-                              type: 'click',
-                              enabled: haptics,
-                            );
-                            _locatePlaying(sorted, activeSongId);
-                          },
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isDark
-                                  ? const Color(0xFF1E1E24)
-                                  : Colors.white,
-                              border: Border.all(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.10)
-                                    : Colors.black.withValues(alpha: 0.06),
-                                width: 0.6,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.34 : 0.08,
-                                  ),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              Icons.near_me_rounded,
-                              size: 18,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        // Sleek Raised Nested Split-Pill (`height: 40`, `radius: 20`) — scales down cleanly on compact @1.15x!
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Container(
-                                key: const ValueKey('songs_play_shuffle_pill'),
-                                height: 40,
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF1E1E24)
-                                      : Colors.white,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.10)
-                                        : Colors.black.withValues(alpha: 0.06),
-                                    width: 0.6,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: isDark ? 0.34 : 0.08,
-                                      ),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    VyraPressScale(
-                                      pressedScale: 0.94,
-                                      onTap: sorted.isEmpty
-                                          ? null
-                                          : () {
-                                              bridge.triggerHaptic(
-                                                type: 'click',
-                                                enabled: haptics,
-                                              );
-                                              ref
-                                                  .read(
-                                                    vyraAudioHandlerProvider,
-                                                  )
-                                                  .playQueue(sorted);
-                                            },
-                                      child: Container(
-                                        height: 34,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isDark
-                                              ? Colors.white
-                                              : const Color(0xFF0F0F12),
-                                          borderRadius:
-                                              BorderRadius.circular(17),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.play_arrow_rounded,
-                                              size: 16,
-                                              color: isDark
-                                                  ? const Color(0xFF0F0F12)
-                                                  : Colors.white,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Play',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: isDark
-                                                    ? const Color(0xFF0F0F12)
-                                                    : Colors.white,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    VyraPressScale(
-                                      pressedScale: 0.94,
-                                      onTap: sorted.isEmpty
-                                          ? null
-                                          : () {
-                                              bridge.triggerHaptic(
-                                                type: 'click',
-                                                enabled: haptics,
-                                              );
-                                              final shuffled =
-                                                  List<Song>.of(sorted)
-                                                    ..shuffle();
-                                              ref
-                                                  .read(
-                                                    vyraAudioHandlerProvider,
-                                                  )
-                                                  .playQueue(shuffled);
-                                            },
-                                      child: Container(
-                                        height: 34,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 13,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.shuffle_rounded,
-                                              size: 16,
-                                              color: tokens.textPrimary,
-                                            ),
-                                            const SizedBox(width: 5),
-                                            Text(
-                                              'Shuffle',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: tokens.textPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // 4. Sleek compact song rows with 70px indented 0.5px hairline dividers
-                if (sorted.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Text(
-                        'No songs in your library yet.',
-                        style: TextStyle(color: tokens.textMuted, fontSize: 15),
-                      ),
-                    ),
-                  )
-                else ...[
-                  SliverFixedExtentList(
-                    itemExtent: 56.0,
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final song = sorted[index];
-                        final isLast = index == sorted.length - 1;
-                        return RepaintBoundary(
-                          child: Stack(
-                            children: [
-                              VyraSongRow(
-                                song: song,
-                                rowHeight: 54,
-                                artworkSize: 42,
-                                artworkRadius: 9,
-                                isActive: activeSongId == song.id,
-                                isPlaying:
-                                    activeSongId == song.id && isPlaying,
-                                isHighlighted: _highlightedSongId == song.id,
-                                showDuration: showDuration,
-                                onTap: () => ref
-                                    .read(vyraAudioHandlerProvider)
-                                    .playQueue(sorted, startIndex: index),
-                                onMoreTapAt: (globalPos) =>
-                                    showVyraSongOptionsSheet(
-                                  context: context,
-                                  song: song,
-                                  anchorPosition: globalPos,
-                                  onShowAlbum: () =>
-                                      widget.onOpenAlbum(song.albumId),
-                                  onShowArtist: () =>
-                                      widget.onOpenArtist(song.artist),
-                                ),
-                              ),
-                              if (!isLast)
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 0,
-                                  child: IgnorePointer(
-                                    child: VyraInsetDivider(
-                                      startIndent: 70,
-                                      endIndent: 16,
-                                      color: isDark
-                                          ? Colors.white
-                                              .withValues(alpha: 0.08)
-                                          : Colors.black
-                                              .withValues(alpha: 0.07),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                      childCount: sorted.length,
-                    ),
-                  ),
-                  // Bottom horizontal dashed hairline divider right after the last song row
-                  const SliverToBoxAdapter(
+                  // 3. Full Apple Music Control Row: solid red Play + soft red Shuffle + ⇅ & Filter circles
+                  SliverToBoxAdapter(
                     child: Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: VyraDashedDivider(),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: VyraPressScale(
+                              pressedScale: 0.96,
+                              onTap: sorted.isEmpty
+                                  ? null
+                                  : () {
+                                      bridge.triggerHaptic(
+                                        type: 'click',
+                                        enabled: haptics,
+                                      );
+                                      final handler =
+                                          ref.read(vyraAudioHandlerProvider);
+                                      handler.setShuffleEnabled(false);
+                                      handler.playQueue(sorted, startIndex: 0);
+                                    },
+                              child: Container(
+                                key: const ValueKey('songs_play_btn'),
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: appleRed,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: const Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 21,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Play',
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w600,
+                                            letterSpacing: -0.2,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: VyraPressScale(
+                              pressedScale: 0.96,
+                              onTap: sorted.isEmpty
+                                  ? null
+                                  : () {
+                                      bridge.triggerHaptic(
+                                        type: 'click',
+                                        enabled: haptics,
+                                      );
+                                      final handler =
+                                          ref.read(vyraAudioHandlerProvider);
+                                      handler.setShuffleEnabled(true);
+                                      final shuffled = List<Song>.of(sorted)
+                                        ..shuffle();
+                                      handler.playQueue(shuffled);
+                                    },
+                              child: Container(
+                                key: const ValueKey('songs_shuffle_btn'),
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: redTint,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: isShuffleEnabled
+                                      ? Border.all(
+                                          color:
+                                              appleRed.withValues(alpha: 0.55),
+                                          width: 1.0,
+                                        )
+                                      : null,
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.shuffle_rounded,
+                                          color: appleRed,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Shuffle',
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                            color: appleRed,
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w600,
+                                            letterSpacing: -0.2,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _RedCircleAction(
+                            key: const ValueKey('songs_direction_btn'),
+                            icon: Icons.swap_vert_rounded,
+                            tint: redTint,
+                            color: appleRed,
+                            size: 44,
+                            iconSize: 21,
+                            onTap: () {
+                              bridge.triggerHaptic(
+                                type: 'click',
+                                enabled: haptics,
+                              );
+                              setState(() => _asc = !_asc);
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _RedCircleAction(
+                            key: const ValueKey('songs_sort_btn'),
+                            icon: Icons.filter_list_rounded,
+                            tint: redTint,
+                            color: appleRed,
+                            size: 44,
+                            iconSize: 21,
+                            onTap: _showFilterSortSheet,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  // 4. Apple Music Song List Rows (fixed 62px extent, zero BackdropFilter)
+                  if (sorted.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Text(
+                          'No songs in your library yet.',
+                          style: TextStyle(color: secondaryInk, fontSize: 15),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverFixedExtentList(
+                      itemExtent: 62.0,
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final song = sorted[index];
+                          final isActive = activeSongId == song.id;
+                          final isHighlighted = _highlightedSongId == song.id;
+                          final isNextActiveOrHighlighted =
+                              index + 1 < sorted.length &&
+                                  (activeSongId == sorted[index + 1].id ||
+                                      _highlightedSongId ==
+                                          sorted[index + 1].id);
+                          final isLast = index == sorted.length - 1;
+                          final showDivider = !isLast &&
+                              !isActive &&
+                              !isHighlighted &&
+                              !isNextActiveOrHighlighted;
+                          return RepaintBoundary(
+                            child: VyraSongRow(
+                              song: song,
+                              rowHeight: 60,
+                              artworkSize: 46,
+                              artworkRadius: 9,
+                              isActive: isActive,
+                              isPlaying: isActive && isPlaying,
+                              isHighlighted: isHighlighted,
+                              showDuration: true,
+                              showBottomDivider: showDivider,
+                              useHorizontalMoreIcon: true,
+                              dividerColor: hairline,
+                              accentColor: appleRed,
+                              activeRowColor: activeTint,
+                              activeBorderRadius: 11,
+                              showMoreOnActive: true,
+                              animateEqualizer: true,
+                              onTap: () => ref
+                                  .read(vyraAudioHandlerProvider)
+                                  .playQueue(sorted, startIndex: index),
+                              onMoreTapAt: (globalPos) =>
+                                  showVyraSongOptionsSheet(
+                                context: context,
+                                song: song,
+                                anchorPosition: globalPos,
+                                onShowAlbum: () =>
+                                    widget.onOpenAlbum(song.albumId),
+                                onShowArtist: () =>
+                                    widget.onOpenArtist(song.artist),
+                              ),
+                            ),
+                          );
+                        },
+                        childCount: sorted.length,
+                      ),
+                    ),
+
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: bottomPad + VyraTabLayout.scrollBottomClearance,
                     ),
                   ),
                 ],
-
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: MediaQuery.paddingOf(context).bottom + 176,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
 
-        // iOS-style 12-spoke daisy pull-to-refresh spinner in upper lane
-        if (_pullDistance > 8 || _isRefreshing)
-          Positioned(
-            top: topPad + 16,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-              child: Center(
-                child: Opacity(
-                  opacity: _isRefreshing
-                      ? 1.0
-                      : (_pullDistance / _refreshTriggerOffset).clamp(0.0, 1.0),
-                  child: AnimatedBuilder(
-                    animation: _daisySpinController,
-                    builder: (_, _) => SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CustomPaint(
-                        painter: _DaisySpinnerPainter(
-                          progress: _isRefreshing
-                              ? 1.0
-                              : (_pullDistance / _refreshTriggerOffset)
-                                  .clamp(0.0, 1.0),
-                          spinPhase:
-                              _isRefreshing ? _daisySpinController.value : 0.0,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.85)
-                              : const Color(0xFF4B4B55),
+          // iOS 12-spoke daisy pull-to-refresh spinner
+          if (_pullDistance > 8 || _isRefreshing)
+            Positioned(
+              top: topPad + 14,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Opacity(
+                    opacity: _isRefreshing
+                        ? 1.0
+                        : (_pullDistance / _refreshTriggerOffset)
+                            .clamp(0.0, 1.0),
+                    child: AnimatedBuilder(
+                      animation: _daisySpinController,
+                      builder: (_, _) => SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CustomPaint(
+                          painter: _DaisySpinnerPainter(
+                            progress: _isRefreshing
+                                ? 1.0
+                                : (_pullDistance / _refreshTriggerOffset)
+                                    .clamp(0.0, 1.0),
+                            spinPhase:
+                                _isRefreshing ? _daisySpinController.value : 0.0,
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.85)
+                                : const Color(0xFF4B4B55),
+                          ),
                         ),
                       ),
                     ),
@@ -721,640 +764,120 @@ class _SongsScreenState extends ConsumerState<SongsScreen>
                 ),
               ),
             ),
+
+          // Soft top status-bar scrim fading in past 12px (zero setState!)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topPad + 48,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _isScrolledNotifier,
+                builder: (_, scrolled, child) => AnimatedOpacity(
+                  opacity: scrolled ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  child: child,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        canvas.withValues(alpha: 0.96),
+                        canvas.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
 
-        // Soft top status-bar gradient scrim fading in past 12px (zero setState!)
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: topPad + 58,
-          child: IgnorePointer(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _isScrolledNotifier,
-              builder: (_, scrolled, child) => AnimatedOpacity(
-                opacity: scrolled ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 180),
-                child: child,
-              ),
+          // Single circular Apple-red-tinted Settings gear pinned cleanly top-right
+          Positioned(
+            top: topPad + VyraTabLayout.pinnedGearTopOffset,
+            right: 16,
+            child: _RedCircleAction(
+              key: const ValueKey('songs_top_settings_btn'),
+              icon: Icons.settings_rounded,
+              tint: redTint,
+              color: appleRed,
+              size: VyraTabLayout.pinnedGearSize,
+              iconSize: 19,
+              onTap: _openSettings,
+            ),
+          ),
+
+          // Slim bottom-edge transparent-to-canvas fade clearing floating bars
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomPad + VyraTabLayout.bottomFadeHeight,
+            child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      tokens.canvas.withValues(alpha: 0.96),
-                      tokens.canvas.withValues(alpha: 0.0),
+                      canvas.withValues(alpha: 0.0),
+                      canvas.withValues(alpha: 0.85),
+                      canvas,
                     ],
+                    stops: const [0.0, 0.55, 1.0],
                   ),
                 ),
               ),
             ),
           ),
-        ),
-
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// Plush, thick elevated `TOP SONG` spotlight banner (`minHeight: 86`, `radius: 22`):
-/// - Multi-layer tinted drop shadow + crisp glossy `1.1px` inner specular rim
-/// - Rich artwork-tinted gradient + layered `CustomPainter` wave, disc silhouette & notes
-/// - `▷ X plays` frosted pill anchored strictly TOP-RIGHT on same row as `TOP SONG`
-///   so Title & Artist get FULL unobstructed width underneath!
-class _TopSongSpotlightBanner extends ConsumerWidget {
-  const _TopSongSpotlightBanner({
-    required this.song,
+class _RedCircleAction extends StatelessWidget {
+  const _RedCircleAction({
+    super.key,
+    required this.icon,
+    required this.tint,
+    required this.color,
+    required this.size,
+    required this.iconSize,
     required this.onTap,
   });
 
-  final Song song;
+  final IconData icon;
+  final Color tint;
+  final Color color;
+  final double size;
+  final double iconSize;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    final palette = ref
-        .watch(
-          vyraPaletteProvider(
-            ArtworkRequest.fromSong(song, sizePx: 64),
-          ),
-        )
-        .value;
-
-    final Color startBg;
-    final Color endBg;
-    final Color inkTint;
-    final Color shadowTint;
-
-    if (palette != null) {
-      final hsl = HSLColor.fromColor(Color(palette.primaryArgb));
-      final isMono = hsl.saturation < 0.10;
-      if (isDark) {
-        startBg = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.08 : 0.34,
-          0.22,
-        ).toColor();
-        endBg = HSLColor.fromAHSL(
-          1.0,
-          (hsl.hue + 14) % 360,
-          isMono ? 0.06 : 0.30,
-          0.14,
-        ).toColor();
-        inkTint = Colors.white.withValues(alpha: 0.78);
-        shadowTint = Colors.black;
-      } else {
-        startBg = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.06 : 0.56,
-          0.93,
-        ).toColor();
-        endBg = HSLColor.fromAHSL(
-          1.0,
-          (hsl.hue + 16) % 360,
-          isMono ? 0.10 : 0.62,
-          isMono ? 0.85 : 0.82,
-        ).toColor();
-        inkTint = HSLColor.fromAHSL(
-          1.0,
-          hsl.hue,
-          isMono ? 0.08 : 0.46,
-          0.26,
-        ).toColor();
-        shadowTint = endBg;
-      }
-    } else {
-      startBg = isDark ? const Color(0xFF1A2E22) : const Color(0xFFE8F7DC);
-      endBg = isDark ? const Color(0xFF121F18) : const Color(0xFFA4EAA8);
-      inkTint = isDark ? const Color(0xFFA7F3D0) : const Color(0xFF285936);
-      shadowTint = isDark ? Colors.black : const Color(0xFF6BC978);
-    }
-
+  Widget build(BuildContext context) {
     return VyraPressScale(
-      pressedScale: 0.97,
+      pressedScale: 0.92,
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 86),
+        width: size,
+        height: size,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [startBg, endBg],
-          ),
-          border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.18)
-                : Colors.white.withValues(alpha: 0.70),
-            width: 1.1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: shadowTint.withValues(alpha: isDark ? 0.42 : 0.24),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-              spreadRadius: -2,
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.08),
-              blurRadius: 5,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          shape: BoxShape.circle,
+          color: tint,
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(21),
-          child: Stack(
-            children: [
-              // Subtle diagonal specular light-sheen sweep
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: const Alignment(-0.9, -1.0),
-                        end: const Alignment(0.7, 1.0),
-                        stops: const [0.0, 0.38, 0.52, 1.0],
-                        colors: [
-                          Colors.white.withValues(alpha: isDark ? 0.08 : 0.34),
-                          Colors.white.withValues(alpha: isDark ? 0.04 : 0.14),
-                          Colors.white.withValues(alpha: 0.0),
-                          Colors.white.withValues(alpha: 0.0),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // Rich decorative curved wave band + disc silhouette + scattered musical notes
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: _TopCardPatternPainter(
-                      ink: inkTint,
-                      isDark: isDark,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black
-                                .withValues(alpha: isDark ? 0.40 : 0.18),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: VyraArtworkImage.fromSong(
-                        song,
-                        sizePx: 200,
-                        width: 58,
-                        height: 58,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // TOP-RIGHT anchored plays pill on same line as "TOP SONG"!
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'TOP SONG',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: inkTint,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.18)
-                                      : Colors.white.withValues(alpha: 0.68),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.16)
-                                        : Colors.white.withValues(alpha: 0.85),
-                                    width: 0.8,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: isDark ? 0.22 : 0.06,
-                                      ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 1.5),
-                                    ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.play_arrow_outlined,
-                                      size: 13.5,
-                                      color: tokens.textPrimary,
-                                    ),
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      '${song.playCount} plays',
-                                      style: TextStyle(
-                                        color: tokens.textPrimary,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        fontFeatures: VyraTheme.tabularFigures,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          // FULL unobstructed horizontal width for bold Title & Artist!
-                          VyraFadingText(
-                            song.title,
-                            useShaderFade: true,
-                            style: TextStyle(
-                              color: tokens.textPrimary,
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          VyraFadingText(
-                            song.artist,
-                            useShaderFade: true,
-                            style: TextStyle(
-                              color: inkTint,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        child: Center(
+          child: Icon(icon, size: iconSize, color: color),
         ),
       ),
     );
   }
 }
 
-class _TopCardPatternPainter extends CustomPainter {
-  const _TopCardPatternPainter({required this.ink, required this.isDark});
-
-  final Color ink;
-  final bool isDark;
-
-  void _drawNoteGlyph(
-    Canvas canvas,
-    String glyph,
-    Offset center,
-    double size,
-    double angleRad,
-    Color color,
-  ) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: glyph,
-        style: TextStyle(
-          color: color,
-          fontSize: size,
-          fontWeight: FontWeight.w700,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(angleRad);
-    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
-    canvas.restore();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    // 1. Large soft sweeping curved wave band rising from bottom-right
-    final wavePath = Path()
-      ..moveTo(w * 0.44, h)
-      ..quadraticBezierTo(w * 0.68, h * 0.34, w, h * 0.14)
-      ..lineTo(w, h)
-      ..close();
-    canvas.drawPath(
-      wavePath,
-      Paint()
-        ..color = Colors.white.withValues(alpha: isDark ? 0.05 : 0.24),
-    );
-
-    // 2. Subtle rounded disc silhouette peeking behind bottom-right corner
-    final discCenter = Offset(w - 14, h + 6);
-    canvas.drawCircle(
-      discCenter,
-      44,
-      Paint()..color = ink.withValues(alpha: isDark ? 0.08 : 0.07),
-    );
-    canvas.drawCircle(
-      discCenter,
-      18,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = ink.withValues(alpha: isDark ? 0.10 : 0.09),
-    );
-
-    // 3. 4 gently tilted musical notes scattered in the lower-right quadrant
-    final noteColor = ink.withValues(alpha: isDark ? 0.16 : 0.15);
-    _drawNoteGlyph(canvas, '♫', Offset(w - 28, h - 18), 22, -0.22, noteColor);
-    _drawNoteGlyph(canvas, '♪', Offset(w - 64, h - 22), 16, 0.24, noteColor);
-    _drawNoteGlyph(canvas, '♪', Offset(w - 44, h - 42), 13, -0.35, noteColor);
-    _drawNoteGlyph(canvas, '♫', Offset(w - 94, h - 16), 14, 0.14, noteColor);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TopCardPatternPainter old) =>
-      old.ink != ink || old.isDark != isDark;
-}
-
-/// Exact 6-option Floating Sort Context Popup (`SpringSimulation(0.82, 420)`
-/// pivoting from `Alignment.topLeft`).
-class _SongsSortPopupOverlay extends StatefulWidget {
-  const _SongsSortPopupOverlay({
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.currentSort,
-    required this.ascending,
-    required this.onSelect,
-  });
-
-  final double left;
-  final double top;
-  final double width;
-  final LibrarySortOption currentSort;
-  final bool ascending;
-  final ValueChanged<LibrarySortOption> onSelect;
-
-  @override
-  State<_SongsSortPopupOverlay> createState() => _SongsSortPopupOverlayState();
-}
-
-class _SongsSortPopupOverlayState extends State<_SongsSortPopupOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _spring;
-
-  @override
-  void initState() {
-    super.initState();
-    _spring = AnimationController.unbounded(vsync: this, value: 0.0);
-    _spring.animateWith(
-      SpringSimulation(
-        VyraMotion.springSpec(dampingRatio: 0.82, stiffness: 420.0),
-        0.0,
-        1.0,
-        0.0,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _spring.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = VyraTheme.of(context);
-    final isDark = tokens.isDark;
-    final bg = isDark ? const Color(0xFF1E1E24) : Colors.white;
-    final hairline = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : Colors.black.withValues(alpha: 0.07);
-    final activePill =
-        isDark ? const Color(0xFF2A2A32) : const Color(0xFFF2F2F7);
-
-    final options = <(LibrarySortOption, String, Widget)>[
-      (
-        LibrarySortOption.titleAsc,
-        'Title',
-        Text(
-          'A-Z',
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            color: widget.currentSort == LibrarySortOption.titleAsc
-                ? tokens.textPrimary
-                : tokens.textSecondary,
-            decoration: TextDecoration.none,
-          ),
-        ),
-      ),
-      (
-        LibrarySortOption.artistAsc,
-        'Artist',
-        Icon(
-          Icons.account_circle_outlined,
-          size: 19,
-          color: widget.currentSort == LibrarySortOption.artistAsc
-              ? tokens.textPrimary
-              : tokens.textSecondary,
-        ),
-      ),
-      (
-        LibrarySortOption.albumAsc,
-        'Album',
-        Icon(
-          Icons.album_outlined,
-          size: 19,
-          color: widget.currentSort == LibrarySortOption.albumAsc
-              ? tokens.textPrimary
-              : tokens.textSecondary,
-        ),
-      ),
-      (
-        LibrarySortOption.dateAddedDesc,
-        'Date Added',
-        Icon(
-          Icons.calendar_today_outlined,
-          size: 17,
-          color: widget.currentSort == LibrarySortOption.dateAddedDesc
-              ? tokens.textPrimary
-              : tokens.textSecondary,
-        ),
-      ),
-      (
-        LibrarySortOption.dateModifiedDesc,
-        'Date Modified',
-        Icon(
-          Icons.edit_calendar_outlined,
-          size: 18,
-          color: widget.currentSort == LibrarySortOption.dateModifiedDesc
-              ? tokens.textPrimary
-              : tokens.textSecondary,
-        ),
-      ),
-      (
-        LibrarySortOption.mostPlayed,
-        'Most Played',
-        Icon(
-          Icons.trending_up_rounded,
-          size: 19,
-          color: widget.currentSort == LibrarySortOption.mostPlayed
-              ? tokens.textPrimary
-              : tokens.textSecondary,
-        ),
-      ),
-    ];
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => Navigator.of(context).pop(),
-          ),
-        ),
-        Positioned(
-          left: widget.left,
-          top: widget.top,
-          width: widget.width,
-          child: AnimatedBuilder(
-            animation: _spring,
-            builder: (_, child) {
-              final t = _spring.value;
-              final scale = 0.78 + 0.22 * t;
-              return Opacity(
-                opacity: t.clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: scale,
-                  alignment: Alignment.topLeft,
-                  child: child,
-                ),
-              );
-            },
-            child: Material(
-              type: MaterialType.transparency,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.14)
-                        : Colors.black.withValues(alpha: 0.06),
-                    width: 0.75,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          Colors.black.withValues(alpha: isDark ? 0.48 : 0.18),
-                      blurRadius: 28,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < options.length; i++) ...[
-                        if (i > 0) Container(height: 0.5, color: hairline),
-                        Builder(builder: (_) {
-                          final (opt, label, trailingIcon) = options[i];
-                          final selected = widget.currentSort == opt;
-                          return InkWell(
-                            onTap: () => widget.onSelect(opt),
-                            child: Container(
-                              height: 46,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              color: selected ? activePill : Colors.transparent,
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      label,
-                                      style: TextStyle(
-                                        color: tokens.textPrimary,
-                                        fontSize: 14.5,
-                                        fontWeight: selected
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                  ),
-                                  if (selected) ...[
-                                    Icon(
-                                      widget.ascending
-                                          ? Icons.arrow_upward_rounded
-                                          : Icons.arrow_downward_rounded,
-                                      size: 16,
-                                      color: tokens.textPrimary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  trailingIcon,
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// iOS-style 12-spoke radial tick daisy spinner matching the reference video.
+/// iOS-style 12-spoke radial tick daisy spinner for pull-to-refresh rescan.
 class _DaisySpinnerPainter extends CustomPainter {
   const _DaisySpinnerPainter({
     required this.progress,

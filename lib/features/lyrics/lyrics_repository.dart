@@ -135,7 +135,7 @@ class LyricsRepository {
   final http.Client _client;
 
   static const _headers = {
-    'User-Agent': 'VYRA/5.0.0 (https://github.com/IconicAashu)',
+    'User-Agent': 'VYRA/5.1.0 (https://github.com/IconicAashu)',
     'Accept': 'application/json',
   };
 

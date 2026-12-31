@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VYRA</string>
+    <string name="widget_now_playing_label">VYRA Now Playing</string>
+    <string name="widget_now_playing_desc">Square Dynamic Glass player widget</string>
+    <string name="widget_mini_bar_label">VYRA Mini Bar</string>
+    <string name="widget_mini_bar_desc">Slim frosted capsule playback bar</string>
+    <string name="widget_player_shelf_label">VYRA Player &amp; Shelf</string>
+    <string name="widget_player_shelf_desc">Featured player with quick tracks and streak</string>
 </resources>

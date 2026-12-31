@@ -19,6 +19,8 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
       StreamController<Map<String, Object?>>.broadcast();
   final StreamController<Map<String, Object?>> _nativePosController =
       StreamController<Map<String, Object?>>.broadcast();
+  final StreamController<Map<String, String>> _widgetCommandController =
+      StreamController<Map<String, String>>.broadcast();
 
   Future<void> _handleNativeCallback(MethodCall call) async {
     switch (call.method) {
@@ -39,6 +41,14 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
           _nativePosController.add(
             (call.arguments as Map)
                 .map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+      case 'onWidgetCommand':
+        if (call.arguments is Map) {
+          _widgetCommandController.add(
+            (call.arguments as Map).map(
+              (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+            ),
           );
         }
     }
@@ -133,6 +143,7 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
         secondaryArgb: (raw['secondary'] as num?)?.toInt() ?? 0xFF1A1624,
         tertiaryArgb: (raw['tertiary'] as num?)?.toInt() ?? 0xFF0E0D12,
         useDarkForeground: (raw['useDarkForeground'] as bool?) ?? false,
+        topLuminance: (raw['topLuminance'] as num?)?.toDouble(),
       );
     } on PlatformException {
       return null;
@@ -284,6 +295,16 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
   }
 
   @override
+  Future<bool> openBluetoothSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openBluetoothSettings') ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
   Future<bool> attachAudioEffects(int sessionId) async {
     if (sessionId <= 0) return false;
     try {
@@ -375,6 +396,34 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
       return raw.map((k, v) => MapEntry(k.toString(), v));
     } on PlatformException catch (e) {
       return {'status': 'error', 'message': e.message ?? 'Import failed'};
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>> saveImageToGallery({
+    required List<int> bytes,
+    required String fileName,
+  }) async {
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'saveImageToGallery',
+        {
+          'bytes': bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+          'fileName': fileName,
+        },
+      );
+      if (raw == null) {
+        return const {
+          'status': 'error',
+          'message': 'No response from gallery saver.',
+        };
+      }
+      return raw.map((k, v) => MapEntry(k.toString(), v));
+    } on PlatformException catch (e) {
+      return {
+        'status': 'error',
+        'message': e.message ?? 'Could not save image to gallery.',
+      };
     }
   }
 
@@ -598,4 +647,29 @@ class AndroidVyraPlatformBridge implements VyraPlatformBridge {
       // Avoid recursive error reporting.
     }
   }
+
+  @override
+  Future<void> updateHomeWidget(Map<String, Object?> payload) async {
+    try {
+      await _channel.invokeMethod<bool>('updateHomeWidget', payload);
+    } on PlatformException {
+      // Ignore if widget host is unavailable.
+    }
+  }
+
+  @override
+  Future<Map<String, String>?> consumePendingWidgetCommand() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<Object?, Object?>>('consumePendingWidgetCommand');
+      if (raw == null) return null;
+      return raw.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  @override
+  Stream<Map<String, String>> get widgetCommands =>
+      _widgetCommandController.stream;
 }

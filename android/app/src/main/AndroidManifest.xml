@@ -5,6 +5,9 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -96,6 +99,56 @@
         <meta-data
             android:name="com.vyra.music.notification_icon"
             android:resource="@drawable/ic_vyra_notif" />
+
+        <!-- VYRA Home-Screen App Widgets (Apple iOS 17/18 + Dynamic Artwork Glass) -->
+        <receiver
+            android:name=".VyraNowPlayingWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_now_playing_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vyra_widget_now_playing_info" />
+        </receiver>
+
+        <receiver
+            android:name=".VyraMiniBarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mini_bar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vyra_widget_mini_bar_info" />
+        </receiver>
+
+        <receiver
+            android:name=".VyraPlayerShelfWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_player_shelf_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vyra_widget_player_shelf_info" />
+        </receiver>
+
+        <receiver
+            android:name=".VyraWidgetActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.vyra.music.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.vyra.music.widget.ACTION_NEXT" />
+                <action android:name="com.vyra.music.widget.ACTION_PREV" />
+                <action android:name="com.vyra.music.widget.ACTION_TOGGLE_FAVORITE" />
+                <action android:name="com.vyra.music.widget.ACTION_PLAY_TRACK" />
+                <action android:name="android.intent.action.CONFIGURATION_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <meta-data
             android:name="flutterEmbedding"

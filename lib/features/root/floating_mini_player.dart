@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/physics.dart';
@@ -7,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/models.dart';
 import '../../ui/components/liquid_glass_surface.dart';
 import '../../ui/components/vyra_artwork_image.dart';
-import '../../ui/components/vyra_fading_text.dart';
 import '../../ui/components/vyra_nav_icons.dart';
 import '../../ui/components/vyra_press_scale.dart';
 import '../player/player_sheet_host.dart';
@@ -15,13 +15,13 @@ import '../../ui/theme/vyra_motion.dart';
 import '../../ui/theme/vyra_theme.dart';
 import 'floating_nav_dock.dart';
 
-/// Seamless edge-to-edge full-bleed-left artwork-tinted frosted glass Mini-Player.
-/// - Expanded (`compactProgress: 0.0`): `height: 62`, `radius: 31`
-/// - Compact (`compactProgress: 1.0`): `height: 54`, `radius: 27` (`Next` collapses!)
-/// - Full-height left-bleed cover (`width: 88`) dissolves via horizontal `ShaderMask`
-///   into the artwork-tinted glass with ZERO seam and adaptive ink contrast!
-/// - Horizontal drag (`±26px` live offset + spring snap-back) skips Next / Previous track.
-/// - ONE single widget instance throughout 2-tier <-> 3-island morph (ZERO ghost overlap!).
+/// Soft Minimal **full-rounded frosted glass capsule Mini-Player** (`height: 60`,
+/// `borderRadius: 32`) paired symmetrically above the locked 4-tab floating dock:
+/// - Light `BackdropFilter` blur (`sigma: 16`) with whisper-soft ambient shadow
+/// - Padded `42×42` circular album cover (`BoxFit.cover`, `Alignment.center`)
+/// - Play/Pause button wrapped inside a smooth `2px` circular progress ring
+/// - Horizontal drag skips Next / Previous; swipe down dismisses & stops playback.
+/// - ONE single widget instance throughout 2-tier <-> 3-island morph.
 class VyraFloatingMiniPlayer extends ConsumerStatefulWidget {
   const VyraFloatingMiniPlayer({
     super.key,
@@ -34,6 +34,8 @@ class VyraFloatingMiniPlayer extends ConsumerStatefulWidget {
     this.onDismiss,
     this.compact = false,
     this.compactProgress,
+    this.positionStream,
+    this.durationMs,
   });
 
   final Song song;
@@ -45,6 +47,8 @@ class VyraFloatingMiniPlayer extends ConsumerStatefulWidget {
   final VoidCallback? onDismiss;
   final bool compact;
   final double? compactProgress;
+  final Stream<Duration>? positionStream;
+  final int? durationMs;
 
   /// Resolves frosted glass start/end fill, shadow tint, and high-contrast adaptive ink.
   /// - Dark / saturated covers -> rich tinted glass (`alpha: 0.70–0.76`) + `#FFFFFF` ink.
@@ -230,36 +234,33 @@ class _VyraFloatingMiniPlayerState extends ConsumerState<VyraFloatingMiniPlayer>
   Widget build(BuildContext context) {
     final song = widget.song;
     final isPlaying = widget.isPlaying;
-    final palette = ref
-        .watch(
-          vyraPaletteProvider(
-            ArtworkRequest.fromSong(song, sizePx: 64),
-          ),
-        )
-        .value;
+    final isDark = VyraTheme.of(context).isDark;
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final seedColor = palette != null ? Color(palette.primaryArgb) : null;
-    final secondaryColor =
-        palette != null ? Color(palette.secondaryArgb) : null;
-    final (tintStart, tintEnd, shadowColor, ink, useDarkInk) =
-        VyraFloatingMiniPlayer.resolveGlassPalette(
-      seedColor,
-      secondaryColor,
-      isDark,
-    );
+    // Apple iOS frosted glass capsule tokens
+    final capsuleTint = isDark
+        ? const Color(0xCC1C1C1E)
+        : const Color(0xD9FFFFFF);
+    final borderColor = isDark
+        ? const Color(0x26FFFFFF)
+        : const Color(0x22000000);
+    final shadowColor = Colors.black.withValues(alpha: isDark ? 0.44 : 0.11);
+    final titleColor = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+    final artistColor = isDark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73);
+    final progressColor = isDark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+    final progressTrack = isDark
+        ? const Color(0x28FFFFFF)
+        : const Color(0x1C000000);
 
     final ct = (widget.compactProgress ?? (widget.compact ? 1.0 : 0.0))
         .clamp(0.0, 1.0);
-    final height = lerpDouble(62.0, 54.0, ct)!;
-    final radius = lerpDouble(31.0, 27.0, ct)!;
-    final coverWidth = lerpDouble(88.0, 74.0, ct)!;
-    final textLeft = lerpDouble(68.0, 58.0, ct)!;
+    final height = lerpDouble(52.0, 50.0, ct)!;
+    const radius = 999.0;
+    final coverSize = lerpDouble(36.0, 34.0, ct)!;
     final nextFactor = (1.0 - ct).clamp(0.0, 1.0);
     final nextOpacity = (1.0 - ct * 1.45).clamp(0.0, 1.0);
-    final btnFill = useDarkInk
-        ? Colors.black.withValues(alpha: 0.12)
-        : Colors.white.withValues(alpha: 0.26);
+    final totalMs = (widget.durationMs != null && widget.durationMs! > 0)
+        ? widget.durationMs!
+        : song.durationMs;
 
     return AnimatedBuilder(
       animation: Listenable.merge([_dragOffset, _dragY]),
@@ -286,20 +287,16 @@ class _VyraFloatingMiniPlayerState extends ConsumerState<VyraFloatingMiniPlayer>
         child: VyraPressScale(
           pressedScale: 0.985,
           onTap: widget.onTap,
-          child: DecoratedBox(
+          child: Container(
+            key: const ValueKey('mini_player_capsule'),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
               boxShadow: [
                 BoxShadow(
                   color: shadowColor,
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
                   spreadRadius: -3,
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.12),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -310,194 +307,189 @@ class _VyraFloatingMiniPlayerState extends ConsumerState<VyraFloatingMiniPlayer>
                 builder: (_, morphT, child) => morphT > 0.22
                     ? child!
                     : BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                         child: child,
                       ),
-                child: SizedBox(
+                child: Container(
                   height: height,
-                  child: Stack(
-                    fit: StackFit.expand,
+                  decoration: BoxDecoration(
+                    color: capsuleTint,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(
+                      color: borderColor,
+                      width: 0.5,
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                  child: Row(
                     children: [
-                      // 1. Dynamic artwork-tinted frosted glass base (340ms smooth crossfade)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 340),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [tintStart, tintEnd],
-                          ),
+                      // 1. Crisp 36×36 circular cover art
+                      ValueListenableBuilder<bool>(
+                        valueListenable: vyraHideRestingArtwork,
+                        builder: (_, hideResting, child) => Offstage(
+                          offstage: hideResting,
+                          child: child,
+                        ),
+                        child: VyraArtworkImage.fromSong(
+                          song,
+                          key: ValueKey('mini_art_${song.id}'),
+                          sizePx: 144,
+                          width: coverSize,
+                          height: coverSize,
+                          borderRadius: BorderRadius.circular(coverSize / 2),
+                          showBorder: false,
+                          fit: BoxFit.cover,
+                          alignment: Alignment.center,
                         ),
                       ),
-
-                      // 2. Full-height left-bleed seamless dissolving album cover (hidden during shared-cover flight!)
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: coverWidth,
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: vyraHideRestingArtwork,
-                          builder: (_, hideResting, child) => Offstage(
-                            offstage: hideResting,
-                            child: child,
+                      const SizedBox(width: 10),
+                      // 2. Single-line flush-left "Title · Artist"
+                      Expanded(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [
+                              ...previousChildren,
+                              ?currentChild,
+                            ],
                           ),
-                          child: ShaderMask(
-                            key: const ValueKey('mini_player_bleed_mask'),
-                            blendMode: BlendMode.dstIn,
-                            shaderCallback: (rect) => const LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                              stops: [0.0, 0.38, 0.62, 0.85, 1.0],
-                              colors: [
-                                Colors.white,
-                                Color(0xEBFFFFFF),
-                                Color(0x73FFFFFF),
-                                Color(0x14FFFFFF),
-                                Colors.transparent,
-                              ],
-                            ).createShader(rect),
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 320),
-                              child: VyraArtworkImage.fromSong(
-                                song,
-                                key: ValueKey('mini_art_${song.id}'),
-                                sizePx: 220,
-                                width: coverWidth,
-                                height: height,
-                                borderRadius: BorderRadius.zero,
-                                showBorder: false,
-                                fit: BoxFit.cover,
+                          transitionBuilder: (child, anim) => FadeTransition(
+                            opacity: anim,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.22),
+                                end: Offset.zero,
+                              ).animate(
+                                CurvedAnimation(
+                                  parent: anim,
+                                  curve: Curves.easeOutCubic,
+                                ),
                               ),
+                              child: child,
                             ),
                           ),
-                        ),
-                      ),
-
-                      // 3. Text & Right Circular Frosted Buttons
-                      Padding(
-                        padding: EdgeInsets.only(left: textLeft, right: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                transitionBuilder: (child, anim) =>
-                                    FadeTransition(
-                                  opacity: anim,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0, 0.22),
-                                      end: Offset.zero,
-                                    ).animate(
-                                      CurvedAnimation(
-                                        parent: anim,
-                                        curve: Curves.easeOutCubic,
-                                      ),
-                                    ),
-                                    child: child,
-                                  ),
-                                ),
-                                child: Column(
-                                  key: ValueKey('mini_meta_${song.id}'),
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                          child: SizedBox(
+                            key: ValueKey('mini_meta_${song.id}'),
+                            width: double.infinity,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text.rich(
+                                TextSpan(
                                   children: [
-                                    VyraFadingText(
-                                      song.title,
-                                      useShaderFade: true,
-                                      fadeWidth: 20,
+                                    TextSpan(
+                                      text: song.title,
                                       style: TextStyle(
-                                        color: ink,
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.18,
+                                        color: titleColor,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: -0.15,
                                         decoration: TextDecoration.none,
                                       ),
                                     ),
-                                    VyraFadingText(
-                                      song.artist,
-                                      useShaderFade: true,
-                                      fadeWidth: 20,
-                                      style: TextStyle(
-                                        color: ink.withValues(alpha: 0.82),
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w400,
-                                        height: 1.18,
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            VyraPressScale(
-                              pressedScale: 0.88,
-                              onTap: widget.onPlayPause,
-                              child: Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: btnFill,
-                                ),
-                                child: Icon(
-                                  isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  color: ink,
-                                  size: 22,
-                                ),
-                              ),
-                            ),
-                            if (nextFactor > 0.005)
-                              ClipRect(
-                                child: Align(
-                                  alignment: Alignment.centerRight,
-                                  widthFactor: nextFactor,
-                                  child: Opacity(
-                                    opacity: nextOpacity,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: IgnorePointer(
-                                        ignoring: ct > 0.5,
-                                        child: VyraPressScale(
-                                          pressedScale: 0.88,
-                                          onTap: widget.onNext,
-                                          child: Container(
-                                            width: 36,
-                                            height: 36,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: btnFill,
-                                            ),
-                                            child: Icon(
-                                              Icons.skip_next_rounded,
-                                              color: ink,
-                                              size: 21,
-                                            ),
-                                          ),
+                                    if (song.artist.trim().isNotEmpty)
+                                      TextSpan(
+                                        text: ' · ${song.artist}',
+                                        style: TextStyle(
+                                          color: artistColor,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w400,
+                                          letterSpacing: -0.1,
+                                          decoration: TextDecoration.none,
                                         ),
                                       ),
+                                  ],
+                                ),
+                                textAlign: TextAlign.left,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // 3. Play/Pause with sleek thin Apple-red progress ring
+                      VyraPressScale(
+                        pressedScale: 0.88,
+                        onTap: widget.onPlayPause,
+                        child: SizedBox(
+                          key: const ValueKey('mini_player_progress_ring'),
+                          width: 34,
+                          height: 34,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Positioned.fill(
+                                child: widget.positionStream == null ||
+                                        totalMs <= 0
+                                    ? CustomPaint(
+                                        painter: _MiniCircularProgressPainter(
+                                          progress: 0.0,
+                                          trackColor: progressTrack,
+                                          progressColor: progressColor,
+                                        ),
+                                      )
+                                    : StreamBuilder<Duration>(
+                                        stream: widget.positionStream,
+                                        builder: (_, snap) {
+                                          final posMs =
+                                              snap.data?.inMilliseconds ?? 0;
+                                          final frac = (posMs / totalMs)
+                                              .clamp(0.0, 1.0);
+                                          return CustomPaint(
+                                            painter:
+                                                _MiniCircularProgressPainter(
+                                              progress: frac,
+                                              trackColor: progressTrack,
+                                              progressColor: progressColor,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                              ),
+                              Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: titleColor,
+                                size: 21,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // 4. Apple Music Skip Next (fast_forward)
+                      if (nextFactor > 0.005)
+                        ClipRect(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            widthFactor: nextFactor,
+                            child: Opacity(
+                              opacity: nextOpacity,
+                              child: IgnorePointer(
+                                ignoring: ct > 0.5,
+                                child: VyraPressScale(
+                                  pressedScale: 0.88,
+                                  onTap: widget.onNext,
+                                  child: SizedBox(
+                                    width: 34,
+                                    height: 34,
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.fast_forward_rounded,
+                                        color: titleColor,
+                                        size: 23,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                      ),
-
-                      // 4. Delicate 0.85px specular rim border
-                      IgnorePointer(
-                        child: CustomPaint(
-                          painter: _SpecularRimPainter(
-                            radius: radius,
-                            strokeWidth: 0.85,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -510,41 +502,50 @@ class _VyraFloatingMiniPlayerState extends ConsumerState<VyraFloatingMiniPlayer>
   }
 }
 
-class _SpecularRimPainter extends CustomPainter {
-  const _SpecularRimPainter({
-    required this.radius,
-    required this.strokeWidth,
+class _MiniCircularProgressPainter extends CustomPainter {
+  const _MiniCircularProgressPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.progressColor,
   });
 
-  final double radius;
-  final double strokeWidth;
+  final double progress;
+  final Color trackColor;
+  final Color progressColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(strokeWidth / 2),
-      Radius.circular(radius),
+    const stroke = 1.8;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.shortestSide - stroke) / 2;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke,
     );
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        stops: const [0.0, 0.45, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: 0.42),
-          Colors.white.withValues(alpha: 0.18),
-          Colors.white.withValues(alpha: 0.12),
-        ],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, paint);
+    if (progress > 0.002) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi / 2,
+        math.pi * 2 * progress.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..color = progressColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeCap = StrokeCap.round,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _SpecularRimPainter old) =>
-      old.radius != radius || old.strokeWidth != strokeWidth;
+  bool shouldRepaint(covariant _MiniCircularProgressPainter old) =>
+      old.progress != progress ||
+      old.trackColor != trackColor ||
+      old.progressColor != progressColor;
 }
 
 /// Standalone 3-Island Compact Row (retained for isolated widget tests / previews).
@@ -576,12 +577,12 @@ class VyraCompactThreeIslands extends StatelessWidget {
     final isDark = tokens.isDark;
     final meta = VyraNavTabMeta.all[activeTabIndex.clamp(0, 3)];
     final tint = isDark
-        ? const Color(0xFF1E1E24).withValues(alpha: 0.92)
-        : Colors.white.withValues(alpha: 0.92);
+        ? const Color(0xFF111114).withValues(alpha: 0.94)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.94);
     final rimColor = isDark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.white.withValues(alpha: 0.92);
-    final iconColor = isDark ? Colors.white : const Color(0xFF141418);
+        ? const Color(0xFF242429)
+        : const Color(0xFFE4E4E7);
+    final iconColor = isDark ? const Color(0xFFF4F4F6) : const Color(0xFF09090B);
     final isOnSearch = activeTabIndex == 3;
 
     return SizedBox(
@@ -682,6 +683,8 @@ class VyraDockCompactMorph extends StatefulWidget {
     this.onHaptic,
     this.splashNavProgress = 1.0,
     this.splashMiniProgress = 1.0,
+    this.positionStream,
+    this.durationMs,
   });
 
   final bool isCompact;
@@ -700,6 +703,8 @@ class VyraDockCompactMorph extends StatefulWidget {
   final ValueChanged<String>? onHaptic;
   final double splashNavProgress;
   final double splashMiniProgress;
+  final Stream<Duration>? positionStream;
+  final int? durationMs;
 
   @override
   State<VyraDockCompactMorph> createState() => _VyraDockCompactMorphState();
@@ -775,12 +780,12 @@ class _VyraDockCompactMorphState extends State<VyraDockCompactMorph>
     final isDark = tokens.isDark;
     final meta = VyraNavTabMeta.all[widget.activeTabIndex.clamp(0, 3)];
     final circleTint = isDark
-        ? const Color(0xFF1E1E24).withValues(alpha: 0.92)
-        : Colors.white.withValues(alpha: 0.92);
+        ? const Color(0xFF16161C).withValues(alpha: 0.90)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.92);
     final circleRim = isDark
-        ? Colors.white.withValues(alpha: 0.22)
-        : Colors.white.withValues(alpha: 0.92);
-    final iconColor = isDark ? Colors.white : const Color(0xFF141418);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.04);
+    final iconColor = isDark ? const Color(0xFFF2F2F6) : const Color(0xFF1A1A20);
     final isOnSearch = widget.activeTabIndex == 3;
 
     return AnimatedBuilder(
@@ -793,8 +798,8 @@ class _VyraDockCompactMorphState extends State<VyraDockCompactMorph>
         final islandScale = 0.72 + 0.28 * islandT;
 
         final sideInset = lerpDouble(0.0, 62.0, ct)!;
-        final miniBottom = lerpDouble(74.0, 0.0, ct)!;
-        final totalHeight = lerpDouble(136.0, 54.0, ct)!;
+        final miniBottom = lerpDouble(71.0, 0.0, ct)!;
+        final totalHeight = lerpDouble(123.0, 50.0, ct)!;
 
         return SizedBox(
           height: totalHeight,
@@ -965,6 +970,8 @@ class _VyraDockCompactMorphState extends State<VyraDockCompactMorph>
                               song: widget.song!,
                               isPlaying: widget.isPlaying,
                               compactProgress: ct,
+                              positionStream: widget.positionStream,
+                              durationMs: widget.durationMs,
                               onTap: widget.onMiniPlayerTap,
                               onPlayPause: widget.onPlayPause,
                               onNext: widget.onNext,

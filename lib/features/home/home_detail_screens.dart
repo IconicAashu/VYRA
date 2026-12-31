@@ -14,6 +14,7 @@ import '../../ui/components/vyra_pill_toast.dart';
 import '../../ui/components/vyra_press_scale.dart';
 import '../../ui/components/vyra_song_row.dart';
 import '../../ui/theme/vyra_theme.dart';
+import '../../widgets/vyra_ios_menu.dart';
 
 Widget _buildTopScrim({
   required double topPad,
@@ -112,6 +113,7 @@ class _MixDetailScreenState extends ConsumerState<MixDetailScreen> {
         children: [
           CustomScrollView(
             controller: _scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(550),
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
@@ -276,6 +278,7 @@ class _QuickAccessDetailScreenState
         children: [
           CustomScrollView(
             controller: _scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(550),
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
@@ -627,6 +630,7 @@ class _FormatDetailScreenState extends ConsumerState<FormatDetailScreen> {
         children: [
           CustomScrollView(
             controller: _scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(550),
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
@@ -662,48 +666,37 @@ class _FormatDetailScreenState extends ConsumerState<FormatDetailScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: Row(
                     children: [
-                      PopupMenuButton<LibrarySortOption>(
-                        color: tokens.isDark
-                            ? const Color(0xFF23232A)
-                            : Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        onSelected: (opt) {
-                          setState(() {
-                            if (_sort == opt) {
-                              _asc = !_asc;
-                            } else {
-                              _sort = opt;
-                              _asc = true;
-                            }
-                          });
-                        },
-                        itemBuilder: (_) => [
-                          for (final opt in [
-                            LibrarySortOption.titleAsc,
-                            LibrarySortOption.artistAsc,
-                            LibrarySortOption.dateAddedDesc,
-                            LibrarySortOption.durationDesc,
-                          ])
-                            PopupMenuItem(
-                              value: opt,
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(opt.label),
-                                  if (_sort == opt)
-                                    Icon(
-                                      _asc
-                                          ? Icons.arrow_upward_rounded
-                                          : Icons.arrow_downward_rounded,
-                                      size: 16,
-                                    ),
-                                ],
+                      GestureDetector(
+                        onTap: () => showVyraIosMenuSheet<void>(
+                          context: context,
+                          header: const VyraIosMenuHeader(
+                            title: 'Sort Songs',
+                            leadingIcon: Icons.sort_rounded,
+                          ),
+                          items: [
+                            for (final opt in [
+                              LibrarySortOption.titleAsc,
+                              LibrarySortOption.artistAsc,
+                              LibrarySortOption.dateAddedDesc,
+                              LibrarySortOption.durationDesc,
+                            ])
+                              VyraIosMenuItem(
+                                label: opt.label,
+                                icon: Icons.sort_rounded,
+                                isSelected: _sort == opt,
+                                onTap: () {
+                                  setState(() {
+                                    if (_sort == opt) {
+                                      _asc = !_asc;
+                                    } else {
+                                      _sort = opt;
+                                      _asc = true;
+                                    }
+                                  });
+                                },
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                         child: Container(
                           width: 40,
                           height: 40,
