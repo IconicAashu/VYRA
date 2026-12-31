@@ -143,8 +143,7 @@ Get the latest official release from [GitHub Releases](https://github.com/Iconic
 - Upgraded Media Notification with current VYRA logo, embedded album art color blend, and 5-slot `Shuffle` / `Repeat` controls.
 - Three new Dynamic Artwork Glass home-screen widgets (`2×2`, `4×1`, `4×2`).
 - Hardened live GitHub update checker targeting `IconicAashu/VYRA`.
-=======
-```
+
 
 Without these values, Gradle falls back to the debug signing config.
 >>>>>>> 905bee00a4968e9996122f1729859749f91df84e
