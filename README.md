@@ -66,32 +66,6 @@ Download signed release APKs from [GitHub Releases](https://github.com/IconicAas
 
 > **Data note:** Uninstalling clears all local app data (`allowBackup="false"`, cloud backup and device transfer disabled). Export a backup from **Settings -> Backup and restore** before uninstalling or switching devices.
 
----
-
-## Build From Source
-
-```bash
-git clone https://github.com/IconicAashu/VYRA.git
-cd VYRA
-flutter pub get
-flutter test
-
-# arm64-v8a release APK
-flutter build apk --release --target-platform android-arm64
-
-# Universal release APK
-flutter build apk --release
-```
-
-### Release Signing
-
-For your own signed release builds, supply your keystore values via environment variables or `android/local.properties` (never commit keystores or passwords):
-
-```properties
-VYRA_KEYSTORE_PATH=/path/to/your-release.jks
-VYRA_KEYSTORE_PASSWORD=your_store_password
-VYRA_KEY_ALIAS=your_key_alias
-VYRA_KEY_PASSWORD=your_key_password
 ```
 
 Without these values, Gradle falls back to the debug signing config.
